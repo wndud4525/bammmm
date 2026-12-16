@@ -391,9 +391,11 @@ body{padding-bottom:env(safe-area-inset-bottom,0px)}
 }
 .dataload{display:flex;justify-content:center;margin:6px 0 24px}
 .lbl-short{display:none}
-/* 미니앱은 아래 탭바 밑으로 화면이 이어져서 떠 있는 버튼을 탭바 위로 올린다 */
-#sidenav-btn{bottom:calc(64px + env(safe-area-inset-bottom,0px))!important;padding:6px 10px!important;font-size:12px!important;opacity:.92}
-#sidenav{bottom:calc(112px + env(safe-area-inset-bottom,0px))!important;max-height:calc(60vh - 60px)!important}
+/* 미니앱은 아래 탭바 밑으로 화면이 이어져서 떠 있는 버튼을 탭바 위로 올린다(폰 폭에서만) */
+@media (max-width:999px){
+  #sidenav-btn{bottom:calc(64px + env(safe-area-inset-bottom,0px))!important;padding:6px 10px;font-size:12px;opacity:.92}
+  #sidenav{bottom:calc(112px + env(safe-area-inset-bottom,0px))!important;max-height:calc(60vh - 60px)!important}
+}
 @media (max-width:430px){
   .lbl-full{display:none}
   .lbl-short{display:inline}
@@ -437,6 +439,26 @@ button,.tab,.chip,.tag,.linkbtn,.btn,.opt,.bt-slot,.bt-tok{touch-action:manipula
 .loadnext{display:flex;justify-content:center;margin:16px 0 26px}
 .listfoot{display:flex;justify-content:center;margin:4px 0 24px}
 
+/* --- 2026-12-17 첫 화면 분류 목록 · 형광펜 --- */
+.cat-hero{margin:18px 0 14px}
+.cat-hero h2{margin:0 0 4px;font-size:19px;line-height:1.35}
+.cat-hero p{margin:0;font-size:13px;color:var(--muted)}
+.cat-index{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;padding-bottom:18px}
+.cat-tile{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;cursor:pointer;box-shadow:var(--shadow)}
+.cat-tile:hover{border-color:var(--accent)}
+.cat-tile b{display:block;font-size:14.5px;font-weight:700;line-height:1.3}
+.cat-tile .ct-en{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.cat-tile .n{flex:none;font-family:var(--f-mono);font-size:12px;color:var(--muted);background:var(--sunk);border-radius:999px;padding:2px 9px}
+/* 형광펜: 연노랑 배경 / 빨간 밑줄 — 누르면 바로 해지 */
+mark.bhl{color:inherit;border-radius:2px;padding:0 1px;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+mark.bhl-y{background:#FEF08A;background:rgba(254,240,138,.78);color:#1D1915}
+mark.bhl-u{background:none;color:inherit;text-decoration:underline;text-decoration-color:#EF4444;text-decoration-thickness:2px;text-underline-offset:2px}
+#hltool{position:fixed;z-index:60;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:12.5px;white-space:nowrap}
+#hltool .hl-t{font-size:11px;font-weight:700;color:var(--muted);padding-left:2px}
+#hltool button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:600;cursor:pointer;line-height:1.5}
+#hltool button[data-hl="y"]{background:#FEF08A;color:#1D1915}
+#hltool button[data-hl="u"]{text-decoration:underline;text-decoration-color:#EF4444;text-decoration-thickness:2px}
+#hltool .hl-x{background:none;border:0;color:var(--muted);padding:2px 6px;font-weight:700}
 
 </style>
 <style>
@@ -619,14 +641,24 @@ async function fillAllCards(onBatch){
     await new Promise(r => setTimeout(r, 0));
   }
 }
-/* 분류 칩: 그 분류 파일이 아직 안 불러왔으면 지금 불러와서 보여 준다 */
+/* 분류 칩·목차: 그 분류 파일이 아직 안 불러왔으면 지금 불러와서 보여 준다. "전체"는 전부 불러온다 */
 function openCat(id){
-  const f = (id === "all") ? null : fileOfCat(id);
-  if (!f || S.loaded.has(f)){ render(); return; }
+  if (id === "all"){
+    if (allCardsLoaded()){ S.showN = Math.max(20, filtered(false).length); render(); return; }
+    renderFilters(); renderMeta();
+    $("#main").innerHTML = `<div class="empty" data-loading>전체 카드를 불러오는 중이에요… (${S.loaded.size}/${S.cardFiles.length} 분류)</div>`;
+    fillAllCards(() => {
+      const box = $("#main .empty[data-loading]");
+      if (box) box.textContent = `전체 카드를 불러오는 중이에요… (${S.loaded.size}/${S.cardFiles.length} 분류)`;
+    }).then(() => { S.cache = null; S.showN = Math.max(20, filtered(false).length); S.cache = null; render(); });
+    return;
+  }
+  const f = fileOfCat(id);
+  if (S.loaded.has(f)){ S.showN = Math.max(20, filtered(false).length); render(); return; }
   renderFilters(); renderMeta();
   const m = $("#main");
   m.innerHTML = loadingBox(esc(catName(id)) + " 카드를 불러오는 중이에요…");
-  loadCardFile(f).then(() => render(), () => { toast("카드를 불러오지 못했어요. 다시 눌러 주세요."); render(); });
+  loadCardFile(f).then(() => { S.showN = Math.max(20, filtered(false).length); render(); }, () => { toast("카드를 불러오지 못했어요. 다시 눌러 주세요."); render(); });
 }
 function loadNextCat(){
   if (S.autoLoading) return;
@@ -655,6 +687,7 @@ function appendCatSection(f){
   sec.className = "group";
   sec.innerHTML = `<h2 class="group-h">${esc(meta.kr || cat)} <span class="en">${esc(meta.en || "")}</span> <span class="n">${g.length}</span></h2>
     <div class="grid">${g.map(c => cardHTML(c, false)).join("")}</div>`;
+  sec.dataset.gcat = cat;
   main.insertBefore(sec, anchor);
   S.showN = filtered(false).length;
   const rest = unloadedFiles(), btn = anchor.querySelector("button");
@@ -685,11 +718,8 @@ window.BAM = {
   brief(d){ BRIEF.data = d; },
   idx(d){ S.catN = (d && d.cats) || {}; if (d && d.total) S.totalCards = d.total; },
 };
-/* 첫 화면: 첫 분류(심혈관계) 하나만 불러오고 바로 그린다. 나머지는 필요할 때 */
+/* 첫 화면: 카드 파일은 아무것도 불러오지 않고 분류 목록만 가볍게 그린다(카드는 칩·목차·검색에서 그때) */
 async function bootCards(){
-  const first = (S.cardFiles || [])[0];
-  if (!first){ S.ready = true; render(); return; }
-  try { await loadCardFile(first); } catch(e){}
   S.ready = true;
   render();
 }
@@ -1797,6 +1827,11 @@ function renderMeta(){
   const removed = [...S.ov.values()].filter(o => o.deleted).length;
   if (!S.ready){ $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${S.totalCards || 465}</b>개 불러오는 중…</span>`; return; }
   const partial = !allCardsLoaded();
+  const catN = (S.base.categories || []).length;
+  if (!S.loaded.size){
+    $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${S.totalCards || 465}</b>개 · <b>${catN}</b>분류</span><span style="color:var(--accent);font-weight:600">분류를 고르면 그 카드만 바로 불러와요</span>${removed ? `<span><button class="linkbtn" data-hidden>숨긴 카드 ${removed}개</button></span>` : ""}`;
+    return;
+  }
   $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${all.length}${partial && S.totalCards ? " / " + S.totalCards : ""}</b>개${partial ? ` <span style="color:var(--accent);font-weight:600">(${S.loaded.size}/${S.cardFiles.length} 분류)</span>` : ""}</span><span>복기 조각 <b>${all.reduce((n, c) => n + (c.o ? 1 : 0) + (c.extra||[]).length, 0)}</b>개</span><span>NGN 카드 <b>${all.filter(c => c.ngn || c.category === "ngn").length}</b>개</span>`
     + `<span>내가 추가·수정 <b>${mine}</b>건${removed ? ` · <button class="linkbtn" data-hidden>숨긴 카드 ${removed}개</button>` : ""}</span>`
     + `<span>${esc(S.base.scopeNote)}</span>`
@@ -1915,6 +1950,15 @@ function watchSentinel(){
   _sentObs.disconnect();
   if (el) _sentObs.observe(el);
 }
+function categoryIndexHTML(){
+  const cats = (S.base && S.base.categories) || [];
+  const total = S.totalCards || 0;
+  const n = id => catCount(id);
+  return `<div class="cat-hero"><h2>볼 분류를 골라 주세요</h2>
+    <p>${cats.length}개 분류 · 카드 ${total}장 · 고른 분류의 카드만 그때 불러와요. 위 칩이나 왼쪽 목차에서도 고를 수 있어요.</p></div>
+    <div class="cat-index">${cats.map(c => `<button type="button" class="cat-tile" data-cat="${esc(c.id)}">
+      <span><b>${esc(c.kr)}</b><span class="ct-en">${esc(c.en || "")}</span></span><span class="n">${n(c.id)}</span></button>`).join("")}</div>`;
+}
 function renderMain(){
   const m = $("#main");
   if (!S.ready){ m.innerHTML = loadingBox("카드를 불러오는 중이에요…"); return; }
@@ -1926,6 +1970,8 @@ function renderMain(){
   if (S.view === "monthly"){ if (ensure("monthly")){ m.innerHTML = loadingBox("기출 복기를 불러오는 중이에요…"); return; } m.innerHTML = monthlyHTML(); return; }
   if (S.view === "uw"){ if (ensure("uw")){ m.innerHTML = loadingBox("U🌐요약을 불러오는 중이에요…"); return; } m.innerHTML = uwHTML(); return; }
   if (S.view === "brief"){ m.innerHTML = briefHTML(); return; }
+  /* 첫 화면: 카드는 아무것도 불러오지 않고 분류 목록만 가볍게 */
+  if (!S.loaded.size && !cards().length && !S.q.trim() && !S.flags.size){ m.innerHTML = categoryIndexHTML(); return; }
   const allList = filtered(false);
   const limitN = S.showN || 20;
   const list = allList.length > limitN ? allList.slice(0, limitN) : allList;
@@ -1938,14 +1984,14 @@ function renderMain(){
   const q = S.q.trim();
   const left = unloadedFiles().length;
   if (q) html += `<p class="muted small" style="margin:14px 0 0">“${esc(q)}” 검색 결과 ${allList.length}개${list.length < allList.length ? ` · ${list.length}개만 표시` : ""}${left ? ` · 나머지 분류 불러오는 중 (${S.loaded.size}/${S.cardFiles.length})` : ""}</p>` + moHintHTML() + uwHintHTML();
-  else if (!S.flags.size && S.cat === "all" && left) html += `<p class="listnote">처음엔 ${esc(catName(catOfFile([...S.loaded][0] || "")))} 카드부터 보여요. 다른 분류는 위 칩을 누르거나 아래로 내리면 하나씩 불러와요.</p>`;
+  else if (!S.flags.size && S.cat === "all" && left) html += `<p class="listnote">아직 불러오지 않은 분류가 있어요(${S.loaded.size}/${S.cardFiles.length}). 아래 버튼이나 위 칩으로 이어서 불러올 수 있어요.</p>`;
   if (S.view === "by-category"){
     for (const cat of S.base.categories.concat([{id:"__other", kr:"미분류", en:""}])){
       const pick = cat.id === "__other" ? (c => !S.base.categories.some(k => k.id === c.category)) : (c => inCat(c, cat.id));
       const g = list.filter(pick);
       if (!g.length) continue;
       const tot = g.length < allList.length ? allList.filter(pick).length : g.length;
-      html += `<section class="group"><h2 class="group-h">${esc(cat.kr)} <span class="en">${esc(cat.en)}</span> <span class="n">${g.length}${tot > g.length ? " / " + tot : ""}</span></h2>
+      html += `<section class="group" data-gcat="${esc(cat.id)}"><h2 class="group-h">${esc(cat.kr)} <span class="en">${esc(cat.en)}</span> <span class="n">${g.length}${tot > g.length ? " / " + tot : ""}</span></h2>
         <div class="grid">${g.map(c => cardHTML(c, false)).join("")}</div></section>`;
     }
   } else {
@@ -1968,12 +2014,13 @@ function renderMain(){
     }
   }
   if (allList.length > list.length) html += `<div class="listfoot"><button class="btn" data-more-cards>더 보기 (${allList.length - list.length}개 남음)</button></div>`;
-  else if (!S.flags.size && !q && (S.view === "by-category" || S.view === "by-month") && unloadedFiles().length){
+  else if (!S.flags.size && !q && S.cat === "all" && (S.view === "by-category" || S.view === "by-month") && unloadedFiles().length){
     const nf = unloadedFiles()[0];
     html += `<div class="loadnext" id="load-next"><button class="btn" data-load-next>다음 분류 불러오기 · ${esc(catName(catOfFile(nf)))} (${unloadedFiles().length}개 남음)</button></div>`;
   }
   m.innerHTML = html;
   if (S.view === "by-category" || S.view === "by-month") watchSentinel();
+  try { HL.refresh(); } catch(e){}
 }
 function barsHTML(arr, labels){
   const max = Math.max(1, ...arr);
@@ -2036,55 +2083,348 @@ function trendsHTML(){
       <div>${cardLink(it.card)}</div>
     </article>`).join("")}</div>${shownT.length < items.length ? `<div class="listfoot"><button class="btn" data-trend-more>더 보기 (${items.length - shownT.length}개 남음)</button></div>` : ""}`;
 }
-/* 왼쪽 큰 카테고리 목차: #main 안의 h2.group-h를 모아 고정 목록으로 보여 줌(스크롤해도 유지) */
+/* 왼쪽 카테고리 목차 — 본문 옆 sticky 사이드 칼럼. 22개 분류를 처음부터 다 보여 주고, 스크롤·클릭에 따라 활성 표시 */
 (function sideNavInit(){
   const go = () => {
     const main = document.getElementById("main"); if (!main) return;
-    const st = document.createElement("style"); st.textContent = "#sidenav{position:fixed;z-index:4;left:max(8px,calc((100vw - 1240px)/2 - 178px));top:90px;width:164px;overflow-y:auto;display:flex;flex-direction:column;gap:1px;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;scrollbar-width:thin}\n#sidenav[hidden],#sidenav-btn[hidden]{display:none}\n#sidenav .sn-t{font-size:11px;font-weight:700;color:var(--muted);padding:2px 8px 4px}\n#sidenav a{display:flex;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;line-height:1.3}\n#sidenav a:hover{background:var(--sunk)}\n#sidenav a.on{background:var(--sunk);color:var(--accent);font-weight:700;box-shadow:inset 3px 0 0 var(--accent)}\n#sidenav a i{font-style:normal;font-family:var(--f-mono);font-size:11px;color:var(--muted)}\n#sidenav-btn{display:none}\n@media (min-width:1000px) and (max-width:1595px){body.has-sn #main{padding-left:190px}}\n@media (max-width:999px){#sidenav{display:none;left:10px;right:auto;top:auto!important;bottom:62px;width:min(240px,calc(100vw - 20px));max-height:60vh!important;box-shadow:0 6px 24px rgba(0,0,0,.18)}body.sn-open #sidenav:not([hidden]){display:flex}#sidenav-btn:not([hidden]){display:block;position:fixed;z-index:4;left:10px;bottom:14px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:700;box-shadow:0 3px 12px rgba(0,0,0,.15)}}\n"; document.head.append(st);
+    const st = document.createElement("style");
+    st.textContent = [
+      "#shell{display:block}",
+      "#sidenav{display:none}",
+      "#sidenav .sn-t{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;color:var(--muted);padding:2px 8px 6px;letter-spacing:.02em}",
+      "#sidenav a{display:flex;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:7px;color:var(--ink);text-decoration:none;line-height:1.28;font-size:12.8px}",
+      "#sidenav a:hover{background:var(--sunk)}",
+      "#sidenav a.on{background:var(--sunk);color:var(--accent);font-weight:700;box-shadow:inset 3px 0 0 var(--accent)}",
+      "#sidenav a.sn-all{font-weight:700;margin-bottom:3px;border-bottom:1px dashed var(--line);border-radius:7px 7px 0 0}",
+      "#sidenav a i{font-style:normal;font-family:var(--f-mono);font-size:11px;color:var(--muted)}",
+      "#sidenav-btn{display:none}",
+      "body.has-sn{--sn-w:164px;--sn-gap:18px;--sn-pad:max(16px,env(safe-area-inset-left,0px))}",
+      "@media (min-width:1000px){",
+      "  body.has-sn #shell{display:flex;align-items:flex-start;gap:var(--sn-gap);max-width:1444px;margin:0 auto;padding-left:var(--sn-pad);padding-right:max(16px,env(safe-area-inset-right,0px))}",
+      "  body.has-sn #shell>.shell-col{flex:1 1 auto;min-width:0}",
+      "  body.has-sn #shell>#sidenav{display:flex;flex-direction:column;gap:1px;flex:0 0 var(--sn-w);width:var(--sn-w);position:sticky;top:calc(var(--sn-top,72px) + 12px);max-height:calc(100vh - var(--sn-top,72px) - 24px);overflow-y:auto;overscroll-behavior:contain;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;scrollbar-width:thin}",
+      "  body.has-sn .shell-col>.wrap{padding-left:0;padding-right:0;max-width:1240px;margin-left:auto;margin-right:auto}",
+      "  body.has-sn .top .wrap{max-width:1444px;padding-left:calc(var(--sn-pad) + var(--sn-w) + var(--sn-gap))}",
+      "  body.has-sn footer .wrap{max-width:1444px;padding-left:calc(var(--sn-pad) + var(--sn-w) + var(--sn-gap))}",
+      "}",
+      "@media (max-width:999px){",
+      "  #sidenav{position:fixed;z-index:4;left:10px;width:min(240px,calc(100vw - 20px));overflow-y:auto;flex-direction:column;gap:1px;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.18)}",
+      "  body.sn-open #sidenav:not([hidden]){display:flex}",
+      "  #sidenav-btn:not([hidden]){display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:700}",
+      "}"
+    ].join("\n");
+    document.head.append(st);
     const nav = document.createElement("nav"); nav.id = "sidenav"; nav.setAttribute("aria-label", "카테고리 목차"); nav.hidden = true;
-    const btn = document.createElement("button"); btn.id = "sidenav-btn"; btn.type = "button"; btn.textContent = "☰ 목차"; btn.hidden = true;
-    document.body.append(nav, btn);
+    const btn = document.createElement("button"); btn.id = "sidenav-btn"; btn.type = "button"; btn.textContent = "☰ 카테고리"; btn.hidden = true;
+    /* 사이드 칼럼 + 본문 칼럼: 목차가 본문 글씨를 덮지 않도록 나란히 놓는다 */
+    const shell = document.createElement("div"); shell.id = "shell";
+    const col = document.createElement("div"); col.className = "shell-col";
+    const wrap = main.previousElementSibling && main.previousElementSibling.classList.contains("wrap") ? main.previousElementSibling : null;
+    if (wrap) wrap.parentNode.insertBefore(shell, wrap); else main.parentNode.insertBefore(shell, main);
+    shell.append(nav, col);
+    if (wrap) col.append(wrap);
+    col.append(main);
+    const tabs = col.querySelector(".tabs");
+    if (tabs) tabs.parentNode.insertBefore(btn, tabs); else col.insertBefore(btn, col.firstChild);
     btn.onclick = () => document.body.classList.toggle("sn-open");
-    let heads = [], t = 0;
+
+    let t = 0, ticking = false;
     const topH = () => (document.querySelector(".top") || {}).offsetHeight || 0;
-    const build = () => {
-      heads = [...main.querySelectorAll("h2.group-h")];
-      const on = heads.length >= 3;
-      nav.hidden = btn.hidden = !on; document.body.classList.toggle("has-sn", on);
-      if (!on){ document.body.classList.remove("sn-open"); return; }
-      nav.innerHTML = '<div class="sn-t">카테고리</div>' + heads.map((h, i) => {
-        const c = h.cloneNode(true); c.querySelectorAll(".n,.en").forEach(x => x.remove());
-        const n = h.querySelector(".n");
-        return `<a href="#" data-i="${i}"><span>${esc(c.textContent.trim())}</span>${n ? `<i>${esc(n.textContent)}</i>` : ""}</a>`;
-      }).join("");
-      const tp = topH() + 12; nav.style.top = tp + "px"; nav.style.maxHeight = `calc(100vh - ${tp + 16}px)`;
-      mark();
+    const syncTop = () => { document.body.style.setProperty("--sn-top", topH() + "px"); };
+    const catCountOf = id => {
+      if (!S.base) return 0;
+      if (!S.loaded.has(fileOfCat(id))) return catCount(id);
+      let n = 0; for (const c of cards()) if (inCat(c, id)) n++;
+      return n;
     };
     const mark = () => {
       if (nav.hidden) return;
-      const y = topH() + 40; let k = 0;
-      heads.forEach((h, i) => { if (h.getBoundingClientRect().top <= y) k = i; });
-      nav.querySelectorAll("a").forEach((a, i) => a.classList.toggle("on", i === k));
-      const a = nav.querySelector("a.on"); if (a && (a.offsetTop < nav.scrollTop || a.offsetTop > nav.scrollTop + nav.clientHeight - 30)) nav.scrollTop = a.offsetTop - 60;
+      const y = topH() + 40;
+      let active = S.cat !== "all" ? S.cat : null;
+      const secs = [...main.querySelectorAll("section.group[data-gcat]")];
+      if (secs.length){
+        let k = null;
+        for (const s of secs){ if (s.getBoundingClientRect().top <= y) k = s.dataset.gcat; }
+        if (k) active = k;
+      }
+      nav.querySelectorAll("a[data-cat]").forEach(a => a.classList.toggle("on", a.dataset.cat === active));
+      const a = nav.querySelector("a.on");
+      if (a && (a.offsetTop < nav.scrollTop || a.offsetTop + a.offsetHeight > nav.scrollTop + nav.clientHeight)) nav.scrollTop = Math.max(0, a.offsetTop - 40);
+    };
+    const build = () => {
+      syncTop();
+      const cats = (S.base && S.base.categories) || [];
+      const listMode = cats.length > 0 && !S.q.trim() && (S.view === "by-category" || S.view === "by-month");
+      nav.hidden = btn.hidden = !listMode;
+      document.body.classList.toggle("has-sn", !!listMode && window.innerWidth >= 1000);
+      if (!listMode){ document.body.classList.remove("sn-open"); return; }
+      const total = S.totalCards || (S.loaded.size ? cards().length : 0);
+      nav.innerHTML = `<div class="sn-t"><span>카테고리</span><span>${cats.length}</span></div>`
+        + `<a href="#" class="sn-all" data-cat="all"><span>전체</span><i>${total}</i></a>`
+        + cats.map(c => `<a href="#" data-cat="${esc(c.id)}"><span>${esc(c.kr)}</span><i>${catCountOf(c.id)}</i></a>`).join("");
+      mark();
+    };
+    const navJump = id => {
+      document.body.classList.remove("sn-open");
+      const sec = id !== "all" ? main.querySelector(`section.group[data-gcat="${id}"]`) : null;
+      if (sec){
+        window.scrollTo({top: sec.getBoundingClientRect().top + window.scrollY - topH() - 12, behavior: "smooth"});
+        return;
+      }
+      if (S.q.trim()){ const qi = $("#q"); if (qi) qi.value = ""; S.q = ""; }
+      S.cat = id; S.showN = 20;
+      if (S.view !== "by-category"){ setView("by-category", true); }
+      openCat(id);
+      window.scrollTo({top: 0});
     };
     nav.addEventListener("click", e => {
-      const a = e.target.closest("a[data-i]"); if (!a) return; e.preventDefault();
-      const h = heads[+a.dataset.i]; if (!h) return;
-      window.scrollTo({top: h.getBoundingClientRect().top + window.scrollY - topH() - 10, behavior: "smooth"});
-      document.body.classList.remove("sn-open");
+      const a = e.target.closest("a[data-cat]"); if (!a) return;
+      e.preventDefault(); e.stopPropagation(); navJump(a.dataset.cat);
     });
     new MutationObserver(() => { clearTimeout(t); t = setTimeout(build, 60); }).observe(main, {childList: true, subtree: true});
-    let lastMark = 0;
-    window.addEventListener("scroll", () => { const n = Date.now(); if (n - lastMark < 120) return; lastMark = n; requestAnimationFrame(mark); }, {passive: true});
+    let lastMark = 0, settle = 0;
+    window.addEventListener("scroll", () => {
+      const n = Date.now();
+      if (n - lastMark >= 90){ lastMark = n; requestAnimationFrame(mark); }
+      clearTimeout(settle); settle = setTimeout(mark, 140);   /* 스크롤이 멈춘 뒤 한 번 더 */
+    }, {passive: true});
+    window.addEventListener("resize", () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => { ticking = false; build(); });
+    });
+    try { new ResizeObserver(() => syncTop()).observe(document.querySelector(".top") || document.body); } catch(e){}
     build();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else setTimeout(go, 0);
+})();
+/* ───────────────────────── 형광펜(연노랑 · 빨간 밑줄) ─────────────────────────
+   · 카드 글씨를 선택하면 뜨는 막대에서 색을 고른다 → 선택 구간을 mark로 감싼다
+   · 기록은 카드별 localStorage(bam:hl:<카드id>)에 남고 Gist 동기화 대상에 포함된다
+   · 이미 칠한 부분을 누르면 바로 해지
+   ─────────────────────────────────────────────────────────────────────────── */
+var HL = (function(){
+  const KEY = id => "bam:hl:" + id;
+  const UID = () => "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  let bar = null, cur = null, selTimer = null;
+
+  function read(id){
+    try { const a = JSON.parse(LS.get(KEY(id)) || "[]"); return Array.isArray(a) ? a : []; } catch(e){ return []; }
+  }
+  function write(id, arr){
+    try { if (arr.length) LS.set(KEY(id), JSON.stringify(arr)); else LS.del(KEY(id)); }
+    catch(e){ toast("형광펜을 저장하지 못했어요 — 기기 저장 공간이 가득 찼어요"); }
+  }
+  function scopeOf(node){
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el) return null;
+    const card = el.closest && el.closest("article.card[data-id]");
+    if (card) return {root: card, id: card.dataset.id};
+    const sb = el.closest && el.closest("#sheet-root .sheet-b");
+    if (sb && S.sheet && S.sheet.mode === "view" && S.sheet.id) return {root: sb, id: S.sheet.id};
+    return null;
+  }
+  /* root 안 글자들을 이어 붙여 위치(오프셋)로 다룬다 — mark는 글자를 더하지 않아 오프셋이 흔들리지 않는다 */
+  function textMap(root){
+    const nodes = []; let full = "";
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode(n){
+      const p = n.parentElement;
+      if (!p || p.closest("script,style")) return NodeFilter.FILTER_REJECT;
+      return n.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    }});
+    while (w.nextNode()){ const t = w.currentNode; nodes.push({n: t, s: full.length}); full += t.nodeValue; }
+    return {nodes: nodes, full: full};
+  }
+  function offsetOf(map, node, offset){
+    for (const it of map.nodes) if (it.n === node) return it.s + offset;
+    if (node && node.nodeType === 1){
+      /* 요소 경계에 걸친 선택: 그 안 첫 글자 위치로 환산 */
+      const first = map.nodes.find(it => node.contains(it.n));
+      if (first) return first.s;
+    }
+    return -1;
+  }
+  function rangeOf(map, s, e){
+    const r = document.createRange(); let started = false;
+    for (const it of map.nodes){
+      const len = it.n.nodeValue.length;
+      if (!started && it.s + len > s){ r.setStart(it.n, Math.max(0, s - it.s)); started = true; }
+      if (started && it.s + len >= e){ r.setEnd(it.n, Math.min(len, e - it.s)); return r; }
+    }
+    return null;
+  }
+  function wrapRange(range, kind, hlid){
+    const root = range.commonAncestorContainer;
+    const scope = root.nodeType === 3 ? root.parentNode : root;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode(n){
+      if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
+      try { return range.intersectsNode(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; } catch(e){ return NodeFilter.FILTER_REJECT; }
+    }});
+    const targets = [];
+    while (walker.nextNode()) targets.push(walker.currentNode);
+    for (let i = targets.length - 1; i >= 0; i--){
+      const node = targets[i];
+      const s = (node === range.startContainer) ? range.startOffset : 0;
+      const e = (node === range.endContainer) ? range.endOffset : node.nodeValue.length;
+      if (e <= s) continue;
+      const r = document.createRange(); r.setStart(node, s); r.setEnd(node, e);
+      const m = document.createElement("mark");
+      m.className = "bhl " + (kind === "u" ? "bhl-u" : "bhl-y");
+      m.dataset.hl = hlid;
+      m.title = kind === "u" ? "빨간 밑줄 — 누르면 지워져요" : "형광펜 — 누르면 지워져요";
+      m.appendChild(r.extractContents());
+      r.insertNode(m);
+    }
+  }
+  function unwrap(m){
+    const p = m.parentNode; if (!p) return;
+    while (m.firstChild) p.insertBefore(m.firstChild, m);
+    p.removeChild(m); p.normalize();
+  }
+  function applyCard(el, id){
+    if (!el || !id) return;
+    const recs = read(id); if (!recs.length) return;
+    const done = new Set([...el.querySelectorAll("mark.bhl[data-hl]")].map(m => m.dataset.hl));
+    const need = recs.filter(r => !done.has(r.id)).sort((a, b) => b.s - a.s);
+    if (!need.length) return;
+    const map = textMap(el);
+    for (const r of need){
+      if (!(r.e > r.s)) continue;
+      if (map.full.slice(r.s, r.e) !== r.q){
+        const i = map.full.indexOf(r.q);
+        if (i < 0) continue;
+        r.s = i; r.e = i + r.q.length;
+      }
+      const rg = rangeOf(map, r.s, r.e);
+      if (rg) wrapRange(rg, r.k, r.id);
+    }
+  }
+  function refresh(){
+    try {
+      const m = $("#main"); if (m) m.querySelectorAll("article.card[data-id]").forEach(el => applyCard(el, el.dataset.id));
+      if (S.sheet && S.sheet.mode === "view" && S.sheet.id) applyCard($("#sheet-root .sheet-b"), S.sheet.id);
+    } catch(e){}
+  }
+
+  /* 선택하면 뜨는 막대 */
+  function ensureBar(){
+    if (bar) return bar;
+    bar = document.createElement("div");
+    bar.id = "hltool"; bar.hidden = true;
+    bar.innerHTML = `<span class="hl-t">형광펜</span>
+      <button type="button" data-hl="y">🖍️ 연노랑</button>
+      <button type="button" data-hl="u">✏️ 빨간 밑줄</button>
+      <button type="button" class="hl-x" data-hlx aria-label="닫기">✕</button>`;
+    document.body.appendChild(bar);
+    /* pointerdown에서 바로 처리 — 터치에서도 선택이 풀리기 전에 색이 칠해지고, preventDefault로 선택도 유지 */
+    bar.addEventListener("pointerdown", e => {
+      const b = e.target.closest("[data-hl]");
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      add(b.dataset.hl);
+    });
+    bar.addEventListener("mousedown", e => e.preventDefault());   /* 누르는 동안 선택이 풀리지 않게 */
+    bar.addEventListener("click", e => {
+      if (e.target.closest("[data-hlx]")){ e.preventDefault(); hide(); }
+    });
+    return bar;
+  }
+  function hide(){ if (bar) bar.hidden = true; }
+  function clear(){ cur = null; hide(); }
+  function show(rect){
+    const el = ensureBar();
+    el.hidden = false;
+    const w = el.offsetWidth || 240, h = el.offsetHeight || 40;
+    const topH = (document.querySelector(".top") || {}).offsetHeight || 0;
+    let left = rect.left + rect.width / 2 - w / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+    let top = rect.top - h - 8;
+    if (top < topH + 6) top = rect.bottom + 8;
+    top = Math.max(topH + 6, Math.min(top, window.innerHeight - h - 8));
+    el.style.left = left + "px"; el.style.top = top + "px";
+  }
+  function add(kind){
+    if (!cur || !cur.scope) return;
+    const scope = cur.scope;
+    let map = textMap(scope.root);
+    let s = cur.s, e = cur.e;
+    if (map.full.slice(s, e) !== cur.q){
+      const i = map.full.indexOf(cur.q);
+      if (i < 0){ clear(); toast("선택한 부분을 찾지 못했어요. 조금 다르게 골라 주세요."); return; }
+      s = i; e = i + cur.q.length;
+    }
+    const q = map.full.slice(s, e);
+    if (!q.trim()){ clear(); return; }
+    const existing = read(scope.id);
+    /* 같은 곳에 이미 칠해 뒀으면 지우고 새 색으로 바꿔 칠한다 */
+    const dup = existing.filter(r => !(r.e <= s || r.s >= e));
+    if (dup.length){
+      dup.forEach(r => document.querySelectorAll('mark.bhl[data-hl="' + r.id + '"]').forEach(unwrap));
+      map = textMap(scope.root);
+    }
+    const keep = existing.filter(r => dup.indexOf(r) < 0);
+    const rec = {id: UID(), k: kind === "u" ? "u" : "y", s: s, e: e, q: q, at: new Date().toISOString()};
+    keep.push(rec);
+    write(scope.id, keep);
+    const rg = rangeOf(map, s, e);
+    if (rg) wrapRange(rg, rec.k, rec.id);
+    /* 목록·시트 어느 쪽에서 칠해도 다른 쪽에도 같이 보이게 */
+    try { document.querySelectorAll('article.card[data-id="' + scope.id + '"]').forEach(el => applyCard(el, scope.id)); } catch(err){}
+    try { const sel = window.getSelection(); if (sel) sel.removeAllRanges(); } catch(err){}
+    clear();
+    toast(rec.k === "u" ? "빨간 밑줄을 그었어요 — 누르면 지워져요" : "연노랑 형광펜을 칠했어요 — 누르면 지워져요");
+  }
+  function removeHit(mark){
+    const sc = scopeOf(mark); if (!sc) return;
+    const id = mark.dataset.hl;
+    write(sc.id, read(sc.id).filter(r => r.id !== id));
+    document.querySelectorAll('mark.bhl[data-hl="' + id + '"]').forEach(unwrap);
+    hide();
+    toast("형광펜을 지웠어요");
+  }
+
+  /* 선택 감지: 마우스 드래그·모바일 길게 눌러 선택 모두 selectionchange로 들어온다 */
+  function onSelection(){
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      if (S.sheet && S.sheet.mode === "edit"){ hide(); return; }
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed){ hide(); return; }
+      const range = sel.getRangeAt(0);
+      const scope = scopeOf(range.commonAncestorContainer) || scopeOf(range.startContainer) || scopeOf(range.endContainer);
+      if (!scope){ hide(); return; }
+      const text = String(sel);
+      if (!text || !text.trim()){ hide(); return; }
+      const map = textMap(scope.root);
+      const s = offsetOf(map, range.startContainer, range.startOffset);
+      const e = offsetOf(map, range.endContainer, range.endOffset);
+      if (s < 0 || e <= s){ hide(); return; }
+      cur = {scope: scope, s: s, e: e, q: map.full.slice(s, e)};
+      const r = range.getBoundingClientRect();
+      if (!r || (!r.width && !r.height)){ hide(); return; }
+      show(r);
+    }, 180);
+  }
+  document.addEventListener("selectionchange", onSelection);
+  document.addEventListener("pointerup", e => { if (e.target.closest && e.target.closest("#hltool")) return; if (!(S.sheet && S.sheet.mode === "edit")) onSelection(); });
+  document.addEventListener("mouseup", e => { if (e.target.closest && e.target.closest("#hltool")) return; if (!(S.sheet && S.sheet.mode === "edit")) onSelection(); });
+  document.addEventListener("keyup", e => { if (e.shiftKey) onSelection(); });
+  document.addEventListener("click", e => {
+    const m = e.target.closest && e.target.closest("mark.bhl[data-hl]");
+    if (!m) return;
+    e.preventDefault(); e.stopPropagation();
+    removeHit(m);
+  }, true);
+  window.addEventListener("scroll", () => hide(), {passive: true});
+  document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
+
+  return {refresh: refresh, applyCard: applyCard, read: read, hide: hide};
 })();
 function render(){
   S.cache = null;
   renderMeta(); renderFilters(); renderMain();
   $$(".tab").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === S.view)));
   if (S.sheet && S.sheet.mode === "view") openCard(S.sheet.id, true);
+  try { HL.refresh(); } catch(e){}
 }
 
 /* ---------- sheet ---------- */
@@ -2158,6 +2498,7 @@ function openCard(id, keepScroll){
     <button class="btn primary" data-act="edit" ${w ? "" : "disabled"}>수정</button>`;
   showSheet(head, body, foot);
   if (top) $(".sheet-b").scrollTop = top;
+  try { HL.refresh(); } catch(e){}
 }
 function openHidden(){
   const hidden = [...S.ov.values()].filter(o => o.deleted).map(o => S.base.cards.find(c => c.id === o.id)).filter(Boolean);
@@ -2577,7 +2918,7 @@ function exportAll(){
        GitHub Pages·내려받은 파일: 이 브라우저가 api.github.com 과 직접 통신, 토큰은 localStorage
    ═══════════════════════════════════════════════════════════ */
 const SYNC_FILE = "odotok-bamchive-sync.json";
-const SYNC_KEYS = /^(bam:card:|bam:q:|nclex-gloss-ask-v1$)/;
+const SYNC_KEYS = /^(bam:card:|bam:q:|bam:hl:|nclex-gloss-ask-v1$)/;
 const SYNC_TS = "bam:sync:ts", SYNC_CFG = "bam:sync:cfg", SYNC_META = "bam:sync:meta";
 const RAWL = {
   get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
