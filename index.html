@@ -2128,7 +2128,7 @@ function trendsHTML(){
     if (tabs) tabs.parentNode.insertBefore(btn, tabs); else col.insertBefore(btn, col.firstChild);
     btn.onclick = () => document.body.classList.toggle("sn-open");
 
-    let t = 0, ticking = false;
+    let t = 0, ticking = false, navGuard = 0;
     const topH = () => (document.querySelector(".top") || {}).offsetHeight || 0;
     const syncTop = () => { document.body.style.setProperty("--sn-top", topH() + "px"); };
     const catCountOf = id => {
@@ -2166,6 +2166,7 @@ function trendsHTML(){
     };
     const navJump = id => {
       document.body.classList.remove("sn-open");
+      navGuard = Date.now() + 500;   /* 목차를 누른 뒤 같은 자리에 떨어지는 유령 클릭을 막는다 */
       const sec = id !== "all" ? main.querySelector(`section.group[data-gcat="${id}"]`) : null;
       if (sec){
         window.scrollTo({top: sec.getBoundingClientRect().top + window.scrollY - topH() - 12, behavior: "smooth"});
@@ -2181,6 +2182,11 @@ function trendsHTML(){
       const a = e.target.closest("a[data-cat]"); if (!a) return;
       e.preventDefault(); e.stopPropagation(); navJump(a.dataset.cat);
     });
+    document.addEventListener("click", e => {
+      if (Date.now() >= navGuard) return;
+      if (e.target.closest && e.target.closest("#sidenav")) return;
+      e.preventDefault(); e.stopPropagation();
+    }, true);
     new MutationObserver(() => { clearTimeout(t); t = setTimeout(build, 60); }).observe(main, {childList: true, subtree: true});
     let lastMark = 0, settle = 0;
     window.addEventListener("scroll", () => {
