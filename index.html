@@ -2140,7 +2140,7 @@ function trendsHTML(){
     const mark = () => {
       if (nav.hidden) return;
       const y = topH() + 40;
-      let active = S.cat !== "all" ? S.cat : null;
+      let active = S.cat !== "all" ? S.cat : (window.scrollY < 40 ? "all" : null);
       const secs = [...main.querySelectorAll("section.group[data-gcat]")];
       if (secs.length){
         let k = null;
