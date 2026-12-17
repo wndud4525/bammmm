@@ -331,6 +331,30 @@ textarea.big{min-height:200px}
 .pick:hover{background:var(--sunk)}
 .pick input{margin-top:4px;accent-color:var(--accent)}
 .preview{font-size:13px;padding:10px 12px;border-radius:8px;background:var(--accent-weak)}
+/* ---------- 카드 사진 ---------- */
+.media{display:flex;flex-direction:column;gap:8px;margin:2px 0 6px;min-width:0}
+.mfig{margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.mfig img{display:block;width:100%;height:auto;cursor:zoom-in;background:var(--sunk)}
+.mfig figcaption{font-size:12px;color:var(--muted);padding:6px 9px;border-top:1px solid var(--line);line-height:1.45}
+.mfig.miss{border-style:dashed;padding:14px 12px;text-align:center;font-size:12.5px;color:var(--muted)}
+.mfig.miss img{display:none}
+.mfig.miss figcaption{border-top:0;padding:0}
+.mfig-miss{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.pht{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);min-width:0}
+.pht-th{width:76px;height:76px;flex:0 0 auto;object-fit:cover;border:1px solid var(--line);border-radius:6px;background:var(--sunk);cursor:zoom-in}
+.pht-th.miss{object-fit:contain;opacity:.5}
+.pht-f{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.pht-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
+.pht-row select,.pht-row input[type=text]{height:32px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);padding:0 8px;font-size:13px;min-width:0;font:inherit}
+.pht-row select{flex:1 1 120px}
+.pht-row input[type=text]{flex:1 1 110px}
+.pht-b{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font-size:13px;cursor:pointer;flex:0 0 auto}
+.pht-b[disabled]{opacity:.32;cursor:default}
+.pht-b.del{color:var(--bad)}
+.pht-n{font-size:11.5px;color:var(--muted);margin-left:auto;white-space:nowrap}
+.pickbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-weight:600;font-size:13.5px;cursor:pointer;overflow:hidden;align-self:flex-start}
+.pickbtn:hover{border-color:var(--accent)}
+.pickbtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;margin:0}
 .confirm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:8px;background:var(--ngn-weak);font-size:13.5px}
 
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;z-index:40;box-shadow:var(--shadow);max-width:calc(100% - 32px)}
@@ -573,6 +597,222 @@ const LS = {
 };
 const CARD_KEY = id => "bam:card:" + id;
 const QUIZ_KEY = "bam:quizlog:v1";
+
+/* ---------- 카드 사진: 줄여서 저장하고 카드의 원하는 자리에 그린다 ----------
+   카드 본문(JSON)에는 사진 번호(id)·자리(slot)·설명만 남긴다. 사진 알갱이는
+   미니앱에서는 app.py 저장 폴더(api/img/...), 웹에서는 이 브라우저 IndexedDB에 둔다.
+   (Gist 동기화 파일은 1MB 한도라 사진은 그 안에 넣지 않는다 — 글자만 폰·컴퓨터를 오간다.) */
+const IMG_SLOTS = [["top","맨 위"],["orig","복기 정리 아래"],["exp","해설 아래"],["bottom","맨 아래"]];
+const IMG_SLOT_KR = Object.fromEntries(IMG_SLOTS);
+const IMGC = new Map();                 /* id → data URL (방금 다룬 사진은 바로 그린다) */
+const IMG_DB = "bamimg", IMG_STORE = "img";
+let imgDBP = null, imgDBBad = false;
+const isMiniApp = () => !!window.__BAM_BACKEND__;
+const newImgId = () => "m-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+function imgDB(){
+  if (imgDBBad) return Promise.reject(new Error("no-idb"));
+  if (imgDBP) return imgDBP;
+  imgDBP = new Promise((res, rej) => {
+    let r;
+    try { r = indexedDB.open(IMG_DB, 1); } catch(e){ imgDBBad = true; rej(e); return; }
+    r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains(IMG_STORE)) db.createObjectStore(IMG_STORE); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => { imgDBBad = true; rej(r.error || new Error("idb")); };
+    r.onblocked = () => { imgDBBad = true; rej(new Error("idb-blocked")); };
+  });
+  return imgDBP;
+}
+function imgLocalGet(id){
+  if (IMGC.has(id)) return Promise.resolve(IMGC.get(id));
+  return imgDB().then(db => new Promise(res => {
+    let tx;
+    try { tx = db.transaction(IMG_STORE, "readonly"); } catch(e){ res(null); return; }
+    const rq = tx.objectStore(IMG_STORE).get(id);
+    rq.onsuccess = () => res(typeof rq.result === "string" ? rq.result : (rq.result && rq.result.data) || null);
+    rq.onerror = () => res(null);
+  })).catch(() => {
+    const v = LS.get("bam:img:" + id);   /* IndexedDB 를 못 쓰는 환경의 마지막 폴백 */
+    return v || null;
+  });
+}
+function imgLocalPut(id, data){
+  return imgDB().then(db => new Promise((res, rej) => {
+    const tx = db.transaction(IMG_STORE, "readwrite");
+    tx.objectStore(IMG_STORE).put(data, id);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error || new Error("idb-write"));
+    tx.onabort = () => rej(tx.error || new Error("idb-abort"));
+  })).catch(() => {
+    try { LS.set("bam:img:" + id, data); return true; } catch(e){ throw {code: "quota_exceeded"}; }
+  });
+}
+function imgLocalDel(id){
+  IMGC.delete(id);
+  return imgDB().then(db => new Promise(res => {
+    try {
+      const tx = db.transaction(IMG_STORE, "readwrite");
+      tx.objectStore(IMG_STORE).delete(id);
+      tx.oncomplete = () => res(1); tx.onerror = () => res(0); tx.onabort = () => res(0);
+    } catch(e){ res(0); }
+  })).catch(() => { try { LS.del("bam:img:" + id); } catch(e){} return 0; });
+}
+/* 아이폰 사진은 그대로 넣으면 몇 MB라, 가로 1200px·JPEG 0.82 로 줄인다(아직 크면 더 줄인다) */
+function shrinkImage(file){
+  const steps = [{w: 1200, q: 0.82}, {w: 1000, q: 0.74}, {w: 800, q: 0.66}];
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const fail = e => { try { URL.revokeObjectURL(url); } catch(_){} reject(e || new Error("decode")); };
+    const img = new Image();
+    img.onerror = () => fail(new Error("decode"));
+    img.onload = () => {
+      let out = "";
+      try {
+        const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+        if (!W || !H) return fail(new Error("size"));
+        for (const st of steps){
+          const sc = Math.min(1, st.w / W, 2400 / H);
+          const cv = document.createElement("canvas");
+          cv.width = Math.max(1, Math.round(W * sc));
+          cv.height = Math.max(1, Math.round(H * sc));
+          const cx = cv.getContext("2d");
+          cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);   /* 투명 PNG 도 흰 바탕으로 */
+          cx.drawImage(img, 0, 0, cv.width, cv.height);
+          out = cv.toDataURL("image/jpeg", st.q);
+          if (out && out.length <= 1600000) break;
+        }
+      } catch(e){ return fail(e); }
+      try { URL.revokeObjectURL(url); } catch(_){}
+      if (!out || out.length < 64) reject(new Error("encode")); else resolve(out);
+    };
+    img.src = url;
+  });
+}
+async function imgUpload(id, data){
+  if (!isMiniApp()) return false;
+  try {
+    const r = await fetch("api/img/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, data})});
+    const j = await r.json().catch(() => null);
+    return !!(j && j.ok);
+  } catch(e){ return false; }
+}
+async function imgSave(id, data){
+  IMGC.set(id, data);
+  if (isMiniApp() && await imgUpload(id, data)) return "server";
+  await imgLocalPut(id, data);           /* 서버에 못 올리면 이 기기에라도 */
+  return "local";
+}
+function imgDelete(ids){
+  const list = (ids || []).filter(Boolean);
+  if (!list.length) return Promise.resolve();
+  list.forEach(id => IMGC.delete(id));
+  const local = Promise.all(list.map(id => imgLocalDel(id).catch(() => 0)));
+  const server = isMiniApp()
+    ? fetch("api/img/delete", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids: list})}).catch(() => null)
+    : Promise.resolve(null);
+  return Promise.all([local, server]);
+}
+function imgSrcFor(id){ return IMGC.get(id) || ""; }
+/* 미니앱: 사진이 이 기기에 없을 때만 백엔드에서 받아 온다(404 를 콘솔 오류로 남기지 않으려고 fetch 로 받는다) */
+async function imgFetch(id){
+  if (!isMiniApp()) return null;
+  try {
+    const r = await fetch("api/img/" + id);
+    if (!r.ok) return null;
+    const b = await r.blob();
+    if (!b || !b.size) return null;
+    const u = URL.createObjectURL(b);
+    IMGC.set(id, u);
+    return u;
+  } catch(e){ return null; }
+}
+function mediaHTML(c, slot){
+  const list = (c.imgs || []).filter(m => m && m.id && (m.slot || "top") === slot);
+  if (!list.length) return "";
+  return `<div class="media">${list.map(m => {
+    const src = imgSrcFor(m.id);
+    return `<figure class="mfig" data-fig="${esc(m.id)}"><img alt="${esc(m.cap || "카드 사진")}" data-imgid="${esc(m.id)}" loading="lazy" decoding="async"${src ? ` src="${esc(src)}"` : ""}>${m.cap ? `<figcaption>${esc(m.cap)}</figcaption>` : ""}</figure>`;
+  }).join("")}</div>`;
+}
+function imgMiss(im){
+  const f = im.closest && im.closest(".mfig");
+  if (f && !f.querySelector(".mfig-miss")){
+    f.classList.add("miss");
+    const s = document.createElement("span");
+    s.className = "mfig-miss";
+    s.textContent = "이 기기에 사진이 없어요";
+    f.appendChild(s);
+  } else if (!f && im.classList) im.classList.add("miss");
+  try { im.removeAttribute("src"); } catch(e){}
+}
+function hydrateImgs(root){
+  const box = root || document;
+  if (!box.querySelectorAll) return;
+  for (const im of [...box.querySelectorAll("img[data-imgid]")]){
+    if (im.dataset.hydrated === "1") continue;
+    im.dataset.hydrated = "1";
+    const id = im.dataset.imgid;
+    const cached = IMGC.get(id);
+    if (cached){ im.src = cached; continue; }
+    if (im.getAttribute("src")) continue;
+    imgLocalGet(id).then(async url => {
+      if (!im.isConnected) return;
+      if (!url && isMiniApp()) url = await imgFetch(id);
+      if (!im.isConnected) return;
+      if (url){ IMGC.set(id, url); im.src = url; }
+      else imgMiss(im);
+    }).catch(() => {});
+  }
+}
+/* 수정 화면의 사진 한 줄 */
+function photoRow(m, i, arr){
+  const src = m.data || imgSrcFor(m.id);
+  const same = arr.filter(x => (x.slot || "top") === (m.slot || "top"));
+  const at = same.indexOf(m);
+  return `<div class="pht" data-p="${esc(m.id)}">
+    <img class="pht-th" data-imgid="${esc(m.id)}" alt="사진 ${i + 1}"${src ? ` src="${esc(src)}"` : ""}>
+    <div class="pht-f">
+      <div class="pht-row">
+        <select data-pf="slot" aria-label="사진 위치">${IMG_SLOTS.map(([k, l]) => `<option value="${k}"${(m.slot || "top") === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+      </div>
+      <div class="pht-row">
+        <button type="button" class="pht-b" data-pmove="up" aria-label="같은 자리에서 위로"${at <= 0 ? " disabled" : ""}>▲</button>
+        <button type="button" class="pht-b" data-pmove="down" aria-label="같은 자리에서 아래로"${at < 0 || at >= same.length - 1 ? " disabled" : ""}>▼</button>
+        <button type="button" class="pht-b del" data-pdel aria-label="이 사진 빼기">✕</button>
+        <span class="pht-n">${esc(IMG_SLOT_KR[m.slot || "top"] || "맨 위")}${same.length > 1 ? ` ${at + 1}/${same.length}` : ""}</span>
+      </div>
+      <input type="text" data-pf="cap" value="${esc(m.cap || "")}" placeholder="사진 설명 (선택)" aria-label="사진 설명">
+    </div></div>`;
+}
+function moveImg(id, dir){
+  const arr = (S.sheet && S.sheet.draft && S.sheet.draft.imgs) || [];
+  const i = arr.findIndex(m => m.id === id);
+  if (i < 0) return;
+  const slot = arr[i].slot || "top";
+  let j = -1;
+  if (dir === "up"){ for (let k = i - 1; k >= 0; k--) if ((arr[k].slot || "top") === slot){ j = k; break; } }
+  else { for (let k = i + 1; k < arr.length; k++) if ((arr[k].slot || "top") === slot){ j = k; break; } }
+  if (j < 0) return;
+  const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+}
+async function addPhotos(files){
+  if (!S.sheet || S.sheet.mode !== "edit") return;
+  const list = [...files].filter(f => /^image\//i.test(f.type || "") || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || ""));
+  if (!list.length){ toast("사진 파일만 넣을 수 있어요."); return; }
+  readEdit();
+  const d = S.sheet.draft;
+  d.imgs = d.imgs || [];
+  let n = 0;
+  for (const f of list){
+    try { d.imgs.push({id: newImgId(), slot: "top", cap: "", data: await shrinkImage(f)}); n++; }
+    catch(e){ toast("사진을 읽지 못했어요: " + (f.name || "사진")); }
+  }
+  drawEdit();
+  if (n){
+    toast(`사진 ${n}장을 넣었어요. 위치를 고르고 저장을 눌러 주세요.`);
+    const last = $$("#plist .pht").pop();
+    if (last) last.scrollIntoView({block: "center"});
+  }
+}
 const Q_PREFIX = "bam:q:";
 function loadScript(src){
   return new Promise((res, rej) => {
@@ -1293,6 +1533,7 @@ function cardHTML(c, withCat){
     <div class="badges">${badges(c, withCat)}</div>
     ${tagsHTML(c)}
     ${c.status ? `<p class="status">${esc(c.status)}</p>` : ""}
+    ${mediaHTML(c, "top")}
     ${c.ngnCase ? `<div class="mo-ngn" style="margin:6px 0 8px">${moOHTML(c.ngnCase)}</div>` : ""}
     ${(c.mg || []).length ? `${mgHTML(c)}<details class="more" ${S.inline && S.inline.id === c.id && S.inline.part !== "e" && S.inline.part !== "add" ? "open" : ""}><summary>원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>
       ${c.o || isEditing(c, "o") ? origBlockE(c, "o", originLabel(c), c.origin && c.origin.month, c.o, c.origin && c.origin.kind === "compilation") : ""}
@@ -1300,14 +1541,17 @@ function cardHTML(c, withCat){
     ${c.o || isEditing(c, "o") ? origBlockE(c, "o", originLabel(c), c.origin && c.origin.month, c.o, c.origin && c.origin.kind === "compilation") : ""}
     ${shown.map(xb).join("")}
     ${rest.length ? `<details class="more" ${editingRest ? "open" : ""}><summary>추가 복기 ${rest.length}개 더 보기</summary>${rest.map((x, i) => xb(x, i + SHOW_EXTRA)).join("")}</details>` : ""}`}
+    ${mediaHTML(c, "orig")}
     ${isEditing(c, "add") ? `<div class="orig editing"><div class="orig-h"><span>새 복기 추가</span></div>${inlineEditor("add")}</div>`
       : (S.canWrite ? `<button class="addline" data-iedit="add">+ 이 카드에 복기 추가</button>` : "")}
     ${tipsHTML(c)}
     <div class="exp">
       <div class="exp-h"><span>${esc(c.label || "해설")}</span>${isEditing(c, "e") ? "" : editBtn("e")}</div>
       ${isEditing(c, "e") ? inlineEditor("e") : `<div class="rich">${rich(c.e)}</div>`}
+      ${mediaHTML(c, "exp")}
     </div>
     ${qsHTML(c)}
+    ${mediaHTML(c, "bottom")}
     <div class="foot"><span>추가 복기 ${extras.length}</span><button class="linkbtn" data-open="${esc(c.id)}">크게 보기·전체 수정</button></div>
   </article>`;
 }
@@ -2475,6 +2719,7 @@ function openCard(id, keepScroll){
   const extras = c.extra || [], o0 = c.origin || {};
   const head = `<span class="eyebrow">${esc(catName(c.category))} · #${noOf(c)}</span><h2 id="sheet-title">${hl(c.t)}</h2><div class="badges">${badges(c, false)}</div>${tagsHTML(c)}${moLinkHTML(c)}`;
   const body = `
+    ${mediaHTML(c, "top")}
     ${(c.mg || []).length ? `<section class="sec">${mgHTML(c)}</section><details class="more"><summary class="sec-h" style="cursor:pointer">원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>` : ""}
     <section class="sec"><h3 class="sec-h">원문 복기</h3>
       ${c.o ? `<div class="src${o0.kind === "compilation" ? " comp" : ""}"><div class="src-h"><strong>${esc(originLabel(c))}</strong>${c.origin && c.origin.month ? `<span>${esc(c.origin.month)}</span>` : ""}</div><p>${hl(c.o)}</p></div>` : '<p class="muted">원문이 없어요.</p>'}
@@ -2484,7 +2729,8 @@ function openCard(id, keepScroll){
           <span>${esc(KIND[x.kind] || "")}</span>${x.month ? `<span>${esc(x.month)}</span>` : ""}${x.image ? `<span>사진 #${esc(x.image)}</span>` : ""}</div>
           <p>${hl(x.text)}</p></div>`).join("") : '<p class="muted small">아직 없어요. 아래 “추가 복기 붙이기”로 넣을 수 있어요.</p>'}
     </section>${(c.mg || []).length ? "</details>" : ""}
-    <section class="sec">${tipsHTML(c)}${uwBoxHTML(c)}<h3 class="sec-h">${esc(c.label || "해설")}</h3><div class="rich">${rich(c.e)}</div>${qsHTML(c)}</section>
+    ${mediaHTML(c, "orig")}
+    <section class="sec">${tipsHTML(c)}${uwBoxHTML(c)}<h3 class="sec-h">${esc(c.label || "해설")}</h3><div class="rich">${rich(c.e)}</div>${mediaHTML(c, "exp")}${qsHTML(c)}</section>
     <section class="sec"><h3 class="sec-h">정보</h3>
       <dl class="kv">
         ${c.status ? `<dt>상태</dt><dd>${esc(c.status)}</dd>` : ""}
@@ -2494,7 +2740,7 @@ function openCard(id, keepScroll){
         <dt>카드 ID</dt><dd class="muted">${esc(c.id)}</dd>
       </dl>
       ${refs.length ? `<h3 class="sec-h" style="margin-top:14px">참고 자료</h3><ol class="refs">${refs.map(r => `<li>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)}</li>`).join("")}</ol>` : ""}
-    </section>`;
+    </section>${mediaHTML(c, "bottom")}`;
   const w = S.canWrite;
   const foot = `<div class="left">
       ${c._edited && baseHas(c.id) ? `<button class="btn small" data-act="revert" ${w ? "" : "disabled"}>원래대로 되돌리기</button>` : ""}
@@ -2575,6 +2821,11 @@ function drawEdit(){
     <div class="field"><span class="lbl">추가 복기 ${(d.extra||[]).length}개</span>
       <div class="form" id="xlist">${(d.extra||[]).map(extraFields).join("")}</div>
       <div><button class="btn small" type="button" data-addx>+ 추가 복기 칸 넣기</button></div></div>
+    <div class="field"><span class="lbl">사진 ${(d.imgs||[]).length}장</span>
+      <div class="form" id="plist">${(d.imgs||[]).map((m, i, arr) => photoRow(m, i, arr)).join("")}</div>
+      <label class="pickbtn">📷 사진 고르기<input type="file" id="e-imgs" accept="image/*" multiple></label>
+      <span class="hint">사진은 가로 1200px로 줄여 넣어요. 카드에서 보일 자리를 고르고 ▲▼로 순서를 바꿔 놓으세요.</span>
+      ${isMiniApp() ? "" : `<span class="hint">웹 페이지는 사진을 이 브라우저에만 보관해요 — 폰·컴퓨터가 같이 보는 것은 글자뿐이에요.</span>`}</div>
   </form>`;
   const foot = `<button class="btn" data-act="cancel-edit">취소</button><button class="btn primary" data-act="save-edit">저장</button>`;
   const top = $(".sheet-b") ? $(".sheet-b").scrollTop : 0;
@@ -2597,6 +2848,16 @@ function readEdit(){
     if (!x.month) x.month = null;
     return x;
   });
+  if ($("#plist")){
+    d.imgs = $$("#plist .pht").map(el => {
+      const id = el.dataset.p, prev = (d.imgs || []).find(m => m.id === id) || {id};
+      const m = Object.assign({}, prev, {id});
+      const sel = $('[data-pf="slot"]', el), cap = $('[data-pf="cap"]', el);
+      if (sel) m.slot = sel.value;
+      m.cap = cap ? cap.value.trim() : (m.cap || "");
+      return m;
+    });
+  }
   return d;
 }
 
@@ -2696,7 +2957,8 @@ async function addFiles(fileList){
 /* ---------- writes ---------- */
 function cleanCard(c){
   const o = clone(c);
-  delete o._edited; delete o._new;
+  delete o._edited; delete o._new; delete o.imgDel;
+  if (Array.isArray(o.imgs)) o.imgs = o.imgs.map(m => { const x = Object.assign({}, m); delete x.data; return x; });
   return o;
 }
 function dbError(e){
@@ -2727,9 +2989,19 @@ async function saveEdit(){
   const d = readEdit();
   if (!d.t){ toast("제목을 입력해 주세요."); $("#e-t").focus(); return; }
   await guarded(async () => {
+    let localOnly = 0;
+    for (const m of (d.imgs || [])){
+      if (!m.data) continue;
+      const where = await imgSave(m.id, m.data);
+      if (where === "local") localOnly++;
+      delete m.data;
+    }
+    if ((d.imgDel || []).length){ try { await imgDelete(d.imgDel); } catch(e){} }
+    delete d.imgDel;
     d.updated = today();
     await put(d.id, cleanCard(d));
-    render(); openCard(d.id); toast("저장했어요.");
+    render(); openCard(d.id);
+    toast(localOnly ? `저장했어요. 사진 ${localOnly}장은 서버에 못 올려 이 기기에만 있어요.` : "저장했어요.");
   });
 }
 async function saveAdd(){
@@ -2805,6 +3077,12 @@ document.addEventListener("click", e => {
   const mc = t.closest("[data-moc]"); if (mc){ MOS.cat = mc.dataset.moc; MOS.limit = 24; render(); return; }
   const mr = t.closest("[data-more]"); if (mr){ MOS.re = !MOS.re; MOS.limit = 24; render(); return; }
   const zi = t.closest(".uw-img"); if (zi){ openZoom(zi.src, zi.alt); return; }
+  const ci = t.closest("img[data-imgid]"); if (ci){ if (ci.getAttribute("src")) openZoom(ci.src, ci.getAttribute("alt") || "카드 사진"); return; }
+  const pz = t.closest("[data-pzoom]"); if (pz){ if (pz.getAttribute("src")) openZoom(pz.src, pz.getAttribute("alt") || "카드 사진"); return; }
+  const pmv = t.closest("[data-pmove]"); if (pmv){ readEdit(); moveImg(pmv.closest(".pht").dataset.p, pmv.dataset.pmove); drawEdit(); return; }
+  const pdl = t.closest("[data-pdel]"); if (pdl){ readEdit(); const d0 = S.sheet.draft; const pid = pdl.closest(".pht").dataset.p;
+    d0.imgs = (d0.imgs || []).filter(m => m.id !== pid); d0.imgDel = (d0.imgDel || []).concat([pid]);
+    drawEdit(); toast("사진을 뺐어요. 저장을 눌러야 반영돼요."); return; }
   const mx = t.closest("[data-mo-more]"); if (mx){ MOS.limit += 24; render(); return; }
   if (t.closest("[data-sq-more]")){ S.sqN = (S.sqN || 12) + 12; renderMain(); return; }
   if (t.closest("[data-more-cards]")){ S.showN = (S.showN || 20) + 20; renderMain(); return; }
@@ -2890,6 +3168,8 @@ document.addEventListener("change", e => {
   else if (t.name === "pick"){ S.sheet.attachId = t.value; addPreview(); }
   else if (t.id === "add-split") addPreview();
   else if (t.id === "add-files"){ addFiles(t.files); t.value = ""; }
+  else if (t.id === "e-imgs"){ addPhotos(t.files); t.value = ""; }
+  else if (t.matches && t.matches('[data-pf="slot"]')){ readEdit(); drawEdit(); }
 });
 ["dragenter","dragover"].forEach(ev => document.addEventListener(ev, e => {
   const d = e.target.closest && e.target.closest("#drop"); if (!d) return;
@@ -3428,6 +3708,15 @@ async function boot(){
   bootCards();
 }
 window.addEventListener("scroll", () => { if (window.scrollY > 40) S.userScrolled = true; }, {passive: true});
+/* 카드·시트가 다시 그려질 때마다 사진을 붙이고, 못 찾은 사진은 자리 표시로 바꾼다 */
+try {
+  const mo = new MutationObserver(() => { try { hydrateImgs(); } catch(e){} });
+  ["#main", "#sheet-root"].forEach(s => { const el = $(s); if (el) mo.observe(el, {childList: true, subtree: true}); });
+} catch(e){}
+document.addEventListener("error", e => {
+  const im = e.target;
+  if (im && im.tagName === "IMG" && im.dataset && im.dataset.imgid) imgMiss(im);
+}, true);
 boot().then(() => { try { SYNC.init(); } catch(e){} }).catch(() => {});
 })();
 
