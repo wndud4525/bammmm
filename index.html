@@ -605,8 +605,12 @@ const QUIZ_KEY = "bam:quizlog:v1";
 const IMG_SLOTS = [["top","맨 위"],["orig","복기 정리 아래"],["exp","해설 아래"],["bottom","맨 아래"]];
 const IMG_SLOT_KR = Object.fromEntries(IMG_SLOTS);
 const IMGC = new Map();                 /* id → data URL (방금 다룬 사진은 바로 그린다) */
+const IMGH = new Set();                 /* 이 기기에 저장된 게 확인된 사진 번호(매 동기화마다 다시 찔러보지 않게) */
 const IMG_DB = "bamimg", IMG_STORE = "img";
 let imgDBP = null, imgDBBad = false;
+/* 미니앱 백엔드는 한 요청 본문·응답이 각각 192KB 라서 사진은 조각으로 주고받는다 */
+const IMG_SEND = 100000;      /* 서버로 한 번에 보내는 사진 바이트 */
+const IMG_READ = 130000;      /* 서버에서 한 번에 받는 base64 글자 */
 const isMiniApp = () => !!window.__BAM_BACKEND__;
 const newImgId = () => "m-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
 function imgDB(){
@@ -639,15 +643,15 @@ function imgLocalPut(id, data){
   return imgDB().then(db => new Promise((res, rej) => {
     const tx = db.transaction(IMG_STORE, "readwrite");
     tx.objectStore(IMG_STORE).put(data, id);
-    tx.oncomplete = () => res(true);
+    tx.oncomplete = () => { IMGH.add(id); res(true); };
     tx.onerror = () => rej(tx.error || new Error("idb-write"));
     tx.onabort = () => rej(tx.error || new Error("idb-abort"));
   })).catch(() => {
-    try { LS.set("bam:img:" + id, data); return true; } catch(e){ throw {code: "quota_exceeded"}; }
+    try { LS.set("bam:img:" + id, data); IMGH.add(id); return true; } catch(e){ throw {code: "quota_exceeded"}; }
   });
 }
 function imgLocalDel(id){
-  IMGC.delete(id);
+  IMGC.delete(id); IMGH.delete(id);
   return imgDB().then(db => new Promise(res => {
     try {
       const tx = db.transaction(IMG_STORE, "readwrite");
@@ -690,15 +694,24 @@ function shrinkImage(file){
 async function imgUpload(id, data){
   if (!isMiniApp()) return false;
   try {
-    const r = await fetch("api/img/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, data})});
-    const j = await r.json().catch(() => null);
-    return !!(j && j.ok);
+    const comma = data.indexOf(",");
+    const head = data.slice(0, comma + 1);
+    const b64 = data.slice(comma + 1);
+    const per = Math.floor(IMG_SEND / 3) * 4;         /* base64 글자 수(4의 배수) */
+    const parts = Math.max(1, Math.ceil(b64.length / per));
+    for (let i = 0; i < parts; i++){
+      const body = {id, data: head + b64.slice(i * per, (i + 1) * per), part: i, parts};
+      const r = await fetch("api/img/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+      const j = await r.json().catch(() => null);
+      if (!j || !j.ok) return false;
+    }
+    return true;
   } catch(e){ return false; }
 }
 async function imgSave(id, data){
   IMGC.set(id, data);
   if (!isMiniApp()){ await imgLocalPut(id, data); return "web"; }   /* 웹은 브라우저 저장소가 원래 자리 */
-  if (await imgUpload(id, data)) return "server";
+  if (await imgUpload(id, data)) { IMGH.add(id); return "server"; }
   await imgLocalPut(id, data);           /* 서버에 못 올리면 이 기기에라도 */
   return "local";
 }
@@ -713,16 +726,30 @@ function imgDelete(ids){
   return Promise.all([local, server]);
 }
 function imgSrcFor(id){ return IMGC.get(id) || ""; }
-/* 미니앱: 사진이 이 기기에 없을 때만 백엔드에서 받아 온다(404 를 콘솔 오류로 남기지 않으려고 fetch 로 받는다) */
+/* 미니앱: 사진이 이 기기에 없을 때만 백엔드에서 받아 온다.
+   백엔드 응답도 192KB 가 한도라 사진을 base64 조각으로 받아 이어 붙인 뒤 그릴 수 있게 돌려준다. */
 async function imgFetch(id){
   if (!isMiniApp()) return null;
   try {
-    const r = await fetch("api/img/" + id);
-    if (!r.ok) return null;
-    const b = await r.blob();
-    if (!b || !b.size) return null;
-    const u = URL.createObjectURL(b);
-    IMGC.set(id, u);
+    let b64 = "", off = 0, total = 0, mime = "image/jpeg";
+    for (let guard = 0; guard < 200; guard++){
+      const r = await fetch("api/img/b64?id=" + encodeURIComponent(id) + "&off=" + off + "&len=" + IMG_READ);
+      if (!r.ok) return null;
+      const j = await r.json().catch(() => null);
+      if (!j || !j.ok) return null;
+      const piece = j.b64 || "";
+      b64 += piece;
+      total = j.total || b64.length;
+      if (j.mime) mime = j.mime;
+      off += piece.length;
+      if (!piece || off >= total) break;
+    }
+    if (!b64) return null;
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const u = URL.createObjectURL(new Blob([u8], {type: mime}));
+    IMGC.set(id, u); IMGH.add(id);
     return u;
   } catch(e){ return null; }
 }
@@ -2826,7 +2853,7 @@ function drawEdit(){
       <div class="form" id="plist">${(d.imgs||[]).map((m, i, arr) => photoRow(m, i, arr)).join("")}</div>
       <label class="pickbtn">📷 사진 고르기<input type="file" id="e-imgs" accept="image/*" multiple></label>
       <span class="hint">사진은 가로 1200px로 줄여 넣어요. 카드에서 보일 자리를 고르고 ▲▼로 순서를 바꿔 놓으세요.</span>
-      ${isMiniApp() ? "" : `<span class="hint">웹 페이지는 사진을 이 브라우저에만 보관해요 — 폰·컴퓨터가 같이 보는 것은 글자뿐이에요.</span>`}</div>
+      ${isMiniApp() ? `<span class="hint">사진도 ☁️ 동기화로 컴퓨터와 함께 봐요.</span>` : `<span class="hint">☁️ 동기화를 연결하면 사진도 폰과 함께 오가요. 연결 전에는 이 브라우저에만 보관해요.</span>`}</div>
   </form>`;
   const foot = `<button class="btn" data-act="cancel-edit">취소</button><button class="btn primary" data-act="save-edit">저장</button>`;
   const top = $(".sheet-b") ? $(".sheet-b").scrollTop : 0;
@@ -3003,8 +3030,8 @@ async function saveEdit(){
     d.updated = today();
     await put(d.id, cleanCard(d));
     render(); openCard(d.id);
-    toast(localOnly ? `저장했어요. 사진 ${localOnly}장은 서버에 못 올려 이 기기에만 있어요.`
-      : (webSaved ? `저장했어요. 사진 ${webSaved}장은 이 브라우저에 보관해요.` : "저장했어요."));
+    toast(localOnly ? `저장했어요. 사진 ${localOnly}장은 기기에만 있어요 — ☁️ 동기화를 연결하면 함께 봐요.`
+      : (webSaved ? `저장했어요. 사진 ${webSaved}장은 이 브라우저에 보관하고, ☁️ 동기화로 폰과 함께 봐요.` : "저장했어요."));
   });
 }
 async function saveAdd(){
@@ -3207,7 +3234,7 @@ function exportAll(){
        GitHub Pages·내려받은 파일: 이 브라우저가 api.github.com 과 직접 통신, 토큰은 localStorage
    ═══════════════════════════════════════════════════════════ */
 const SYNC_FILE = "odotok-bamchive-sync.json";
-const SYNC_KEYS = /^(bam:card:|bam:q:|bam:hl:|nclex-gloss-ask-v1$)/;
+const SYNC_KEYS = /^(bam:card:|bam:q:|bam:hl:|bam:img:ref:|nclex-gloss-ask-v1$)/;
 const SYNC_TS = "bam:sync:ts", SYNC_CFG = "bam:sync:cfg", SYNC_META = "bam:sync:meta";
 const RAWL = {
   get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
@@ -3303,7 +3330,7 @@ var SYNC = (function(){
     var c = cfg();
     var headers = {"Accept": "application/vnd.github+json", "Authorization": "Bearer " + (c.pat || "")};
     if (opt.body) headers["Content-Type"] = "application/json";
-    return fetch("https://api.github.com" + path, {
+    return fetch((window.__BAM_GH_API__ || "https://api.github.com") + path, {
       method: opt.method || "GET", headers: headers,
       body: opt.body ? JSON.stringify(opt.body) : undefined
     }).then(function(r){
@@ -3314,10 +3341,31 @@ var SYNC = (function(){
       });
     });
   }
+  function docRawUrl(){
+    var c = cfg();
+    var host = window.__BAM_RAW__ || "https://gist.githubusercontent.com";
+    if (!c.login || !c.gistId) return "";
+    return host + "/" + c.login + "/" + c.gistId + "/raw/" + SYNC_FILE;
+  }
   function webPull(){
     var c = cfg();
     if (!c.pat) throw new Error("not-configured");
     if (!c.gistId) return Promise.resolve(null);      /* 첫 push 가 Gist 를 만들며 채운다 */
+    /* 사진이 같은 Gist 에 쌓이면 GET /gists 는 사진까지 다 내려온다 — 글자 문서는 raw 로 그 파일만 받는다 */
+    var url = docRawUrl();
+    if (!url) return webPullApi(c);
+    return fetch(url + "?v=" + Date.now(), {cache: "no-store"}).then(function(r){
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(r.status + " Gist 불러오기 실패");
+      return r.text();
+    }).then(function(t){
+      try { return t && t.trim() ? JSON.parse(t) : null; } catch(e){ return null; }
+    }).catch(function(e){
+      if (/Gist 불러오기 실패/.test(String(e && e.message))) throw e;
+      return webPullApi(c);
+    });
+  }
+  function webPullApi(c){
     return gh("/gists/" + c.gistId).then(function(g){
       var f = g && g.files && g.files[SYNC_FILE];
       if (!f || !f.content) return null;
@@ -3380,6 +3428,188 @@ var SYNC = (function(){
                 : Promise.resolve(webPush(doc));
   }
 
+  /* ── 사진 양방향 ─────────────────────────────────────
+     글자 동기화 파일은 1MB 한도라 사진은 그 안에 넣지 않는다. 사진은 번호 하나에
+     Gist 파일 하나(bam-img-<id>.txt, 큰 사진은 .2 .3 … 조각)로 올리고, 문서에는
+     "이 사진은 Gist에 있고 몇 조각이며 어디서 받나"(bam:img:ref:<id>)만 남긴다. */
+  var IMG_REF = "bam:img:ref:", IMG_GCHUNK = 700000;
+  function imgName(id, k){ return k <= 1 ? "bam-img-" + id + ".txt" : "bam-img-" + id + "." + k + ".txt"; }
+  function imgRefs(){
+    var out = {}, keys = LS.keys();
+    for (var i = 0; i < keys.length; i++){
+      var k = keys[i];
+      if (!k || k.indexOf(IMG_REF) !== 0) continue;
+      try { var o = JSON.parse(RAWL.get(k) || "null"); if (o && typeof o === "object") out[k.slice(IMG_REF.length)] = o; } catch(e){}
+    }
+    return out;
+  }
+  function putImgRef(id, o){
+    RAWL.set(IMG_REF + id, JSON.stringify(o));
+    var ts = syncTs(); ts[IMG_REF + id] = Date.now(); syncTsSave(ts);
+  }
+  /* 동기화 문서에 들어 있는 카드들이 가리키는 사진 번호 */
+  function cardImgs(doc){
+    var set = {}, st = (doc && doc.state) || {}, k, e, c, i, m;
+    for (k in st){
+      if (k.indexOf("bam:card:") !== 0) continue;
+      e = st[k]; if (!e || typeof e.v !== "string") continue;
+      try { c = JSON.parse(e.v); } catch(err){ continue; }
+      if (!c || !Array.isArray(c.imgs)) continue;   /* 숨긴 카드도 사진은 남긴다(되살렸을 때 다시 보이도록) */
+      for (i = 0; i < c.imgs.length; i++){ m = c.imgs[i]; if (m && m.id) set[m.id] = 1; }
+    }
+    return set;
+  }
+  function imgRawBase(){
+    var c = cfg();
+    var host = window.__BAM_RAW__ || "https://gist.githubusercontent.com";
+    if (!c.login || !c.gistId) return "";
+    return host + "/" + c.login + "/" + c.gistId + "/raw/";
+  }
+  function webImgPut(id){
+    var c = cfg();
+    if (!c.pat || !c.gistId) throw new Error("not-configured");
+    return imgLocalGet(id).then(function(data){
+      if (!data || data.indexOf("data:image/") !== 0) throw new Error("no-local-image");
+      var items = [], off = 0, k = 0;
+      while (off < data.length){ k++; items.push({name: imgName(id, k), chunk: data.slice(off, off + IMG_GCHUNK)}); off += IMG_GCHUNK; }
+      var chain = Promise.resolve();
+      items.forEach(function(it){
+        chain = chain.then(function(){
+          var files = {}; files[it.name] = {content: it.chunk};
+          return gh("/gists/" + c.gistId, {method: "PATCH", body: {files: files}});
+        });
+      });
+      var mime = (data.slice(5, Math.max(5, data.indexOf(";"))) || "image/jpeg").split("/")[1] || "jpg";
+      return chain.then(function(){ return {n: items.length, len: data.length, ext: mime === "jpeg" ? "jpg" : mime, raw: imgRawBase()}; });
+    });
+  }
+  function webImgGet(id, ref){
+    var base = (ref && ref.raw) || imgRawBase();
+    if (!base) throw new Error("no-raw-url");
+    var n = Math.max(1, Math.min(9, ((ref && ref.n) | 0) || 1)), parts = [], chain = Promise.resolve(), viaApi = false;
+    for (var k = 1; k <= n; k++){
+      (function(k){
+        chain = chain.then(function(){
+          if (viaApi) return null;
+          var url = base + imgName(id, k) + "?v=" + (((ref && ref.at) | 0) || Date.now());
+          return fetch(url, {cache: "no-store"}).then(function(r){
+            if (r.ok) return r.text().then(function(t){ parts[k - 1] = t; });
+            viaApi = true;                    /* raw 주소가 막히면 API 로 받는다 */
+            return null;
+          }).catch(function(){ viaApi = true; return null; });
+        });
+      })(k);
+    }
+    return chain.then(function(){
+      if (!viaApi) return null;
+      var c = cfg();
+      if (!c.pat || !c.gistId) throw new Error("not-configured");
+      return gh("/gists/" + c.gistId).then(function(g){
+        var files = (g && g.files) || {}, out = [];
+        for (var i = 1; i <= n; i++){
+          var f = files[imgName(id, i)];
+          if (!f || !f.content) throw new Error("Gist 에 사진이 없어요");
+          out.push(f.content);
+        }
+        parts = out;
+      });
+    }).then(function(){
+      var text = parts.join("").trim();
+      if (text.indexOf("data:image/") !== 0) throw new Error("사진 파일이 아니에요");
+      return imgLocalPut(id, text);
+    });
+  }
+  function imgPutRemote(id){
+    if (mini){
+      return api("api/sync/img/put", {id: id}).catch(function(e){
+        if (!/no-local-image/.test(String((e && e.message) || e))) throw e;
+        /* 서버에 아직 안 올라간 사진(브라우저에만 있던 것)이면 먼저 올리고 다시 시도 */
+        return imgLocalGet(id).then(function(d){
+          if (!d) throw new Error("no-local-image");
+          return imgUpload(id, d).then(function(ok){
+            if (!ok) throw new Error("no-local-image");
+            return api("api/sync/img/put", {id: id});
+          });
+        });
+      });
+    }
+    return webImgPut(id);
+  }
+  function imgGetRemote(id, ref){
+    if (mini) return api("api/sync/img/get", {id: id, n: (ref && ref.n) || 1, at: (ref && ref.at) || 0, raw: (ref && ref.raw) || ""});
+    return webImgGet(id, ref);
+  }
+  function imgDelRemote(id, n){
+    if (mini) return api("api/sync/img/del", {items: [{id: id, n: n || 1}]});
+    var c = cfg();
+    if (!c.pat || !c.gistId) throw new Error("not-configured");
+    var files = {}, lim = Math.max(1, Math.min(9, n || 1));
+    for (var k = 1; k <= lim; k++) files[imgName(id, k)] = null;
+    return gh("/gists/" + c.gistId, {method: "PATCH", body: {files: files}});
+  }
+  /* 이 기기에 사진 알갱이가 있는 번호 */
+  function imgLocalSet(ids){
+    if (!ids.length) return Promise.resolve({});
+    function probe(id){ return imgLocalGet(id).then(function(d){ if (d) IMGH.add(id); return d ? id : ""; }).catch(function(){ return ""; }); }
+    var known = {}, todo = [];
+    ids.forEach(function(id){ if (IMGH.has(id) || IMGC.has(id)) known[id] = 1; else todo.push(id); });
+    if (mini){
+      if (!todo.length) return Promise.resolve(known);
+      return fetch("api/img/have?ids=" + encodeURIComponent(todo.join(",")))
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          var set = known;
+          ((j && j.have) || []).forEach(function(id){ set[id] = 1; IMGH.add(id); });
+          var rest = todo.filter(function(id){ return !set[id]; });
+          return Promise.all(rest.map(probe)).then(function(found){ found.forEach(function(id){ if (id) set[id] = 1; }); return set; });
+        })
+        .catch(function(){ return known; });
+    }
+    return Promise.all(todo.map(probe)).then(function(found){
+      found.forEach(function(id){ if (id) known[id] = 1; }); return known;
+    });
+  }
+  /* 한 번 도는 동안: 빠진 사진 정리 → 이 기기에만 있는 사진 올리기 → 이 기기에 없는 사진 내려받기 */
+  function imgRound(doc, budgetMs){
+    if (!st.configured) return Promise.resolve({up: 0, down: 0, del: 0});
+    var refs = imgRefs(), need = cardImgs(doc), ids = Object.keys(need), got = {up: 0, down: 0, del: 0};
+    var t0 = Date.now(), budget = budgetMs || 25000, chain = Promise.resolve();
+    Object.keys(refs).forEach(function(id){
+      var r = refs[id] || {};
+      if (need[id] || r.del) return;
+      putImgRef(id, {del: 1, at: Date.now()});
+      chain = chain.then(function(){
+        return imgDelRemote(id, r.n || 1).then(function(){ got.del++; }).catch(function(){});
+      });
+    });
+    return chain.then(function(){ return imgLocalSet(ids); }).then(function(local){
+      ids.forEach(function(id){
+        var r = refs[id];
+        if ((r && !r.del) || !local[id]) return;
+        chain = chain.then(function(){
+          if (Date.now() - t0 > budget) return;
+          return imgPutRemote(id).then(function(res){
+            if (!res || !res.n) throw new Error("put-failed");
+            putImgRef(id, {n: res.n, len: res.len || 0, ext: res.ext || "jpg", at: Date.now(), raw: res.raw || ""});
+            got.up++;
+          }).catch(function(){});
+        });
+      });
+      ids.forEach(function(id){
+        var r = refs[id];
+        if (!r || r.del || local[id]) return;
+        chain = chain.then(function(){
+          if (Date.now() - t0 > budget) return;
+          return imgGetRemote(id, r).then(function(){ IMGH.add(id); got.down++; }).catch(function(){});
+        });
+      });
+      return chain.then(function(){
+        if (got.down) reload();
+        return got;
+      });
+    });
+  }
+
   /* ── 상태·화면 ────────────────────────────────────── */
   function refreshState(){
     if (mini){
@@ -3401,6 +3631,9 @@ var SYNC = (function(){
     st.gistId = c.gistId || "";
     st.lastAt = m.lastAt || 0;
     paintChip(); paintModal();
+    if (c.pat && !c.login){                 /* 예전에 연결했으면 토큰 주인 이름이 없다 — 사진 주소에 필요 */
+      gh("/user").then(function(u){ if (u && u.login){ c.login = u.login; putCfg(c); } }).catch(function(){});
+    }
     return Promise.resolve();
   }
   function paintChip(){
@@ -3415,9 +3648,10 @@ var SYNC = (function(){
     b.setAttribute("aria-label", "폰·컴퓨터 동기화 — " + (st.configured ? "연결됨, 눌러서 설정" : "설정하기"));
   }
   function helpText(){
-    return mini
+    var pics = " 글자와 함께 카드 사진도 사진 번호별 파일로 오가요(사진은 1MB 한도 때문에 따로 올라가요).";
+    return (mini
       ? '비공개 Gist 하나를 거쳐 폰과 컴퓨터가 같은 내용을 봐요. <a href="https://github.com/settings/tokens/new?scopes=gist&description=odotok-bamchive-sync" target="_blank" rel="noopener">GitHub 토큰 만들기</a> → Expiration 고르고 <b>gist</b> 하나만 체크 → Generate token. 토큰은 이 미니앱의 서버에만 보관되고 이 동기화에만 쓰여요.'
-      : '비공개 Gist 하나를 거쳐 폰과 컴퓨터가 같은 내용을 봐요. <a href="https://github.com/settings/tokens/new?scopes=gist&description=odotok-bamchive-sync" target="_blank" rel="noopener">GitHub 토큰 만들기</a> → Expiration 고르고 <b>gist</b> 하나만 체크 → Generate token. 토큰은 이 브라우저에만 저장되고 이 동기화에만 쓰여요. 토큰을 넣기 전에도 이 기기 저장은 그대로 동작해요.';
+      : '비공개 Gist 하나를 거쳐 폰과 컴퓨터가 같은 내용을 봐요. <a href="https://github.com/settings/tokens/new?scopes=gist&description=odotok-bamchive-sync" target="_blank" rel="noopener">GitHub 토큰 만들기</a> → Expiration 고르고 <b>gist</b> 하나만 체크 → Generate token. 토큰은 이 브라우저에만 저장되고 이 동기화에만 쓰여요. 토큰을 넣기 전에도 이 기기 저장은 그대로 동작해요.') + pics;
   }
   function paintModal(){
     var s = $("#sync-state");
@@ -3425,9 +3659,11 @@ var SYNC = (function(){
       var txt, cls = "sm-state";
       if (st.configured && st.error){ txt = "⚠️ " + errText(st.error); cls += " err"; }
       else if (st.configured){
+        var rf = imgRefs();
         txt = "✅ 연결됨" + (st.gistId ? " · Gist " + String(st.gistId).slice(0, 6) + "…" : "")
           + (st.patMask ? " · 토큰 " + st.patMask : "")
-          + (st.lastAt ? " · 마지막 " + hhmm(st.lastAt) + " 동기화" : " · 아직 동기화 전");
+          + (st.lastAt ? " · 마지막 " + hhmm(st.lastAt) + " 동기화" : " · 아직 동기화 전")
+          + " · 사진 " + Object.keys(rf).filter(function(k){ return !(rf[k] || {}).del; }).length + "장";
         cls += " ok";
       } else {
         txt = "아직 연결하지 않았어요 — 지금도 이 기기에는 자동 저장돼요.";
@@ -3457,11 +3693,15 @@ var SYNC = (function(){
     if (!st.configured){ if (manual) toast("먼저 토큰과 Gist를 연결해 주세요"); return Promise.resolve(); }
     if (busy) return Promise.resolve();
     busy = true; st.error = ""; paintChip();
-    var changedN = 0;
+    var changedN = 0, pic = {up: 0, down: 0, del: 0};
     return pull()
       .then(function(remote){
         changedN = mergeRemote(remote);
         if (changedN) reload();
+        return imgRound(buildDoc(), manual ? 45000 : 20000);
+      })
+      .then(function(r){
+        pic = r || pic;
         return push(buildDoc());
       })
       .then(function(j){
@@ -3470,8 +3710,12 @@ var SYNC = (function(){
         if (!mini) RAWL.set(SYNC_META, JSON.stringify({lastAt: st.lastAt, by: "web"}));
         st.error = "";
         paintChip(); paintModal();
-        if (manual) toast(changedN ? "동기화했어요 — 다른 기기에서 고친 " + changedN + "개를 받았어요" : "폰·컴퓨터 내용을 맞췄어요");
-        else if (changedN) toast("다른 기기에서 고친 내용 " + changedN + "개를 받았어요");
+        var bits = [];
+        if (changedN) bits.push("다른 기기에서 고친 " + changedN + "개 받음");
+        if (pic.up) bits.push("사진 " + pic.up + "장 올림");
+        if (pic.down) bits.push("사진 " + pic.down + "장 받음");
+        if (manual) toast(bits.length ? "동기화했어요 — " + bits.join(" · ") : "폰·컴퓨터 내용을 맞췄어요");
+        else if (bits.length) toast(bits.join(" · "));
         refreshState();
       })
       .catch(function(e){
@@ -3525,8 +3769,9 @@ var SYNC = (function(){
     if (!c.pat){ busy = false; paintChip(); toast("토큰을 먼저 넣어 주세요"); return Promise.resolve(); }
     putCfg(c);
     return gh("/user")
-      .then(function(){
-        if (c.gistId) return gh("/gists/" + c.gistId);
+      .then(function(u){
+        if (u && u.login){ c.login = u.login; putCfg(c); }
+        if (c.gistId) return gh("/gists/" + c.gistId + "/comments");
         return findGist().then(function(found){
           if (found){ c.gistId = found; putCfg(c); }
           return null;
@@ -3638,7 +3883,7 @@ var SYNC = (function(){
 
   return {init: init, changed: changed, now: syncNow, open: open, close: close,
           save: saveConfig, refresh: refreshState, _mini: function(){ return mini; },
-          _merge: mergeRemote, _build: buildDoc};
+          _merge: mergeRemote, _build: buildDoc, _imgRound: imgRound, _imgRefs: imgRefs};
 })();
 
 /* ---------- boot ---------- */
