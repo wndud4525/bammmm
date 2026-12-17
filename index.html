@@ -3251,7 +3251,7 @@ function syncTouch(k){
   if (SYNC && SYNC.changed) SYNC.changed();
 }
 var SYNC = (function(){
-  var mini = false, busy = false, timer = null, offArm = false, offTimer = null, gidTouched = false;
+  var mini = false, busy = false, timer = null, offArm = false, offTimer = null, gidTouched = false, lastDocSig = "";
   var st = {configured:false, patMask:"", gistId:"", lastAt:0, error:""};
 
   function cfg(){ try { return JSON.parse(RAWL.get(SYNC_CFG) || "{}") || {}; } catch(e){ return {}; } }
@@ -3702,14 +3702,16 @@ var SYNC = (function(){
       })
       .then(function(r){
         pic = r || pic;
-        return push(buildDoc());
+        var doc = buildDoc(), sig = JSON.stringify(doc.state);
+        /* 바뀐 게 없으면 Gist 를 다시 쓰지 않는다(사진이 많아지면 쓰기 응답이 무거워진다) */
+        if (sig === lastDocSig && !pic.up && !pic.del) return {skipped: true};
+        return push(doc).then(function(jj){ lastDocSig = sig; return jj; });
       })
       .then(function(j){
         busy = false;
         st.lastAt = (j && j.last_at) || Date.now();
         if (!mini) RAWL.set(SYNC_META, JSON.stringify({lastAt: st.lastAt, by: "web"}));
-        st.error = "";
-        paintChip(); paintModal();
+        st.error = "";        paintChip(); paintModal();
         var bits = [];
         if (changedN) bits.push("다른 기기에서 고친 " + changedN + "개 받음");
         if (pic.up) bits.push("사진 " + pic.up + "장 올림");
@@ -3735,6 +3737,7 @@ var SYNC = (function(){
     var pat = ((elPat && elPat.value) || "").trim().replace(/\s+/g, ""),
         gid = ((elGid && elGid.value) || "").trim();
     st.error = "";
+    lastDocSig = "";                       /* 새 Gist 에는 이번에 꼭 한 번 써야 한다 */
     busy = true; paintChip();
     if (mini){
       return api("api/sync/config", {pat: pat, gist_id: gid})
@@ -3828,6 +3831,7 @@ var SYNC = (function(){
     if (btn){ btn.classList.remove("arm"); btn.textContent = "연결 해제"; }
     var done = function(){
       st.configured = false; st.patMask = ""; st.gistId = ""; st.lastAt = 0; st.error = "";
+      lastDocSig = "";
       paintChip(); paintModal();
       toast("연결을 해제했어요 — 이 기기 저장은 그대로예요");
     };
