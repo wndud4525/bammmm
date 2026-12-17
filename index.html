@@ -697,7 +697,8 @@ async function imgUpload(id, data){
 }
 async function imgSave(id, data){
   IMGC.set(id, data);
-  if (isMiniApp() && await imgUpload(id, data)) return "server";
+  if (!isMiniApp()){ await imgLocalPut(id, data); return "web"; }   /* 웹은 브라우저 저장소가 원래 자리 */
+  if (await imgUpload(id, data)) return "server";
   await imgLocalPut(id, data);           /* 서버에 못 올리면 이 기기에라도 */
   return "local";
 }
@@ -2989,11 +2990,12 @@ async function saveEdit(){
   const d = readEdit();
   if (!d.t){ toast("제목을 입력해 주세요."); $("#e-t").focus(); return; }
   await guarded(async () => {
-    let localOnly = 0;
+    let localOnly = 0, webSaved = 0;
     for (const m of (d.imgs || [])){
       if (!m.data) continue;
       const where = await imgSave(m.id, m.data);
       if (where === "local") localOnly++;
+      if (where === "web") webSaved++;
       delete m.data;
     }
     if ((d.imgDel || []).length){ try { await imgDelete(d.imgDel); } catch(e){} }
@@ -3001,7 +3003,8 @@ async function saveEdit(){
     d.updated = today();
     await put(d.id, cleanCard(d));
     render(); openCard(d.id);
-    toast(localOnly ? `저장했어요. 사진 ${localOnly}장은 서버에 못 올려 이 기기에만 있어요.` : "저장했어요.");
+    toast(localOnly ? `저장했어요. 사진 ${localOnly}장은 서버에 못 올려 이 기기에만 있어요.`
+      : (webSaved ? `저장했어요. 사진 ${webSaved}장은 이 브라우저에 보관해요.` : "저장했어요."));
   });
 }
 async function saveAdd(){
