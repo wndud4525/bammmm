@@ -1,1 +1,1 @@
-BAM.idx({"cats":{"community":6,"fund":14,"cv":38,"neuro":33,"senses":6,"leadership":19,"ob":36,"ekg":15,"psych":36,"heme":14,"infection":39,"newborn":11,"msk":25,"ngn":1,"endo":26,"women":12,"resp":20,"renal":24,"ethics":9,"gi":26,"safety":23,"peds":32},"total":465});
+BAM.idx({"cats":{"community":6,"fund":15,"cv":38,"neuro":34,"senses":7,"leadership":19,"ob":36,"ekg":15,"psych":36,"heme":14,"infection":39,"newborn":11,"msk":25,"ngn":1,"endo":26,"women":12,"resp":20,"renal":24,"ethics":9,"gi":26,"safety":23,"peds":32},"total":468});

@@ -877,7 +877,7 @@ const CATN0 = {cv:38,ekg:15,resp:20,neuro:33,endo:26,gi:26,renal:24,heme:14,wome
 const catOfFile = f => String(f).replace(/\.js$/, "");
 /* 고정 카드 번호 ─ core.js의 order(데이터 목록 순서)를 1번부터 그대로 쓴다.
    order에 없는 카드(지금은 7장)는 그 뒤 번호로 이어 붙이고, 나중에 새로 만드는 카드는 그 다음 번호부터 간다. */
-const TAIL_ORDER = ["topiramate", "liver-cancer", "gi-drugs", "uterine-fibroid", "hyperemesis-gravidarum", "failure-to-thrive", "deontological-theory"];
+const TAIL_ORDER = ["topiramate", "liver-cancer", "gi-drugs", "uterine-fibroid", "hyperemesis-gravidarum", "failure-to-thrive", "deontological-theory", "diplopia-care", "triptan-migraine", "postop-hypothermia"];
 const noQuery = q => { const m = String(q || "").trim().match(/^#?(\d{1,3})$/); return m ? +m[1] : null; };
 const fileOfCat = id => id + ".js";
 const catCount = id => (S.catN || {})[id] || 0;
@@ -2097,11 +2097,11 @@ function renderMeta(){
   const all = cards();
   const mine = all.filter(c => c._edited || c._new).length;
   const removed = [...S.ov.values()].filter(o => o.deleted).length;
-  if (!S.ready){ $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${S.totalCards || 465}</b>개 불러오는 중…</span>`; return; }
+  if (!S.ready){ $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${S.totalCards || 468}</b>개 불러오는 중…</span>`; return; }
   const partial = !allCardsLoaded();
   const catN = (S.base.categories || []).length;
   if (!S.loaded.size){
-    $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${S.totalCards || 465}</b>개 · <b>${catN}</b>분류</span><span style="color:var(--accent);font-weight:600">분류를 고르면 그 카드만 바로 불러와요</span>${removed ? `<span><button class="linkbtn" data-hidden>숨긴 카드 ${removed}개</button></span>` : ""}`;
+    $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${S.totalCards || 468}</b>개 · <b>${catN}</b>분류</span><span style="color:var(--accent);font-weight:600">분류를 고르면 그 카드만 바로 불러와요</span>${removed ? `<span><button class="linkbtn" data-hidden>숨긴 카드 ${removed}개</button></span>` : ""}`;
     return;
   }
   $("#meta").innerHTML = `<span>기본 데이터 <b>${esc(S.base.updated)}</b></span><span>카드 <b>${all.length}${partial && S.totalCards ? " / " + S.totalCards : ""}</b>개${partial ? ` <span style="color:var(--accent);font-weight:600">(${S.loaded.size}/${S.cardFiles.length} 분류)</span>` : ""}</span><span>복기 조각 <b>${all.reduce((n, c) => n + (c.o ? 1 : 0) + (c.extra||[]).length, 0)}</b>개</span><span>NGN 카드 <b>${all.filter(c => c.ngn || c.category === "ngn").length}</b>개</span>`
@@ -3945,7 +3945,7 @@ async function boot(){
   if (VIEWS.includes(h)) S.view = h;
   S.base = emptyBase();
   S.showN = 20;
-  S.totalCards = 465;
+  S.totalCards = 468;
   try { await loadScript("data/core.js"); }
   catch (e){
     $("#meta").textContent = "기본 데이터를 불러오지 못했어요. 페이지를 새로 열어 주세요.";
