@@ -120,9 +120,17 @@ main{padding-block:8px 64px}
 .cno{display:inline-block;font-family:var(--f-mono);font-size:11px;font-weight:600;line-height:1.5;letter-spacing:.01em;color:var(--accent);background:var(--sunk);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:6px;vertical-align:1px;white-space:nowrap}
 .badges{display:flex;flex-wrap:wrap;gap:4px}
 .tips{margin:10px 0 2px;color:var(--tip)}
-.tips .tips-h{font-size:13px;font-weight:700;margin-bottom:3px}
+.tips .tips-h{font-size:13px;font-weight:700;margin-bottom:3px;display:flex;align-items:center;gap:8px}
 .tips ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
 .tips li{font-size:14px;line-height:1.5;font-weight:600;white-space:pre-line}
+.tips .ntips{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+.tips .ntips-h{font-size:13px;font-weight:700;margin-bottom:3px}
+.tips .tips-hint,.mg .tips-hint,.tips-hint{font-size:12px;font-weight:400;color:var(--muted)}
+.tips .tips-add{align-self:flex-start;background:none;border:1px dashed var(--line);color:var(--muted);border-radius:6px;font-size:12px;padding:4px 10px;cursor:pointer}
+.tips .tips-add:hover,.tips .tips-add:focus-visible{color:var(--tip);border-color:var(--tip)}
+.tips-empty{margin:4px 0 0}
+.tips.editing{border-left:2px solid var(--tip);padding-left:8px}
+.tips.editing .tips-h{margin-bottom:4px}
 .tags{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-top:6px;font-size:12px;line-height:1.5}
 .tag{background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer}
 .tag:hover{text-decoration:underline}
@@ -230,7 +238,13 @@ mark{background:var(--mark);color:var(--mark-ink);border-radius:2px;padding:0 1p
 #gloss-pop .g-l a{color:var(--accent)}
 #gloss-pop button{margin-top:6px;font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:3px 9px;cursor:pointer;color:var(--ink)}
 .mg{margin:2px 0 4px}
-.mg-h{font-size:14px;font-weight:700;color:var(--muted);margin-bottom:4px}
+.mg-h{font-size:14px;font-weight:700;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mg.editing{border-left:2px solid var(--accent);padding-left:8px}
+.mg-ed{gap:8px}
+.mg-ed-item{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg)}
+.mg-ed-t{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;font-size:12px;font-weight:600;color:var(--muted)}
+.mg-ed-t .mg-s{display:inline;font-size:11px}
+.mg-ed textarea{font-size:13.5px;min-height:64px;font-style:normal;color:var(--ink);line-height:1.5}
 .mg ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
 .mg li{font-size:14px;line-height:1.5;font-style:italic;overflow-wrap:anywhere}
 .card .rich table{min-width:0;font-size:12px}
@@ -1000,7 +1014,7 @@ function cards(){
   for (const c of S.base.cards){
     seen.add(c.id);
     const o = S.ov.get(c.id);
-    if (o){ if (!o.deleted) out.push(Object.assign({}, o, {_edited:true, hc: o.hc !== undefined ? o.hc : c.hc, qs: o.qs || c.qs, mg: o.mg ? o.mg.map((m,i) => (m.ta || !c.mg || !c.mg[i] || c.mg[i].t !== m.t) ? m : Object.assign({}, m, {ta: c.mg[i].ta})) : c.mg, tags: o.tags || c.tags, tags2: o.tags2 || c.tags2, tips: o.tips || c.tips, ngn: o.ngn || c.ngn})); }
+    if (o){ if (!o.deleted) out.push(Object.assign({}, o, {_edited:true, hc: o.hc !== undefined ? o.hc : c.hc, qs: o.qs || c.qs, mg: o.mg ? o.mg.map((m,i) => (m.ta || !c.mg || !c.mg[i] || c.mg[i].t !== m.t) ? m : Object.assign({}, m, {ta: c.mg[i].ta})) : c.mg, tags: o.tags || c.tags, tags2: o.tags2 || c.tags2, tips: o.tips !== undefined ? o.tips : c.tips, ngn: o.ngn || c.ngn})); }
     else out.push(c);
   }
   for (const [id, o] of S.ov){ if (!seen.has(id) && !o.deleted) out.push(Object.assign({}, o, {_new:true})); }
@@ -1365,10 +1379,41 @@ antimicrobials,thiazide-adverse-effects|sulfa 계열 알러지 있을 수 있어
 thiazide-adverse-effects|thiazide : K 내려가서 H도 같이 내려갈 수 있다, 광과민 있음, 혈당 올라갈 수 있음 주의
 reference-values,pdf-097,pdf-086,pdf-051|약물 용량 중요한 것들 — 10~20 : PT 해요, vanco랑 같이(P니토인, T오필린, Vanco마이신) / 소수점 아이들 : 0.6~1.2 리튬, 0.5~2.0 디곡신 / 나머지 아이들: 50~100 valproic (very), 2 gentamicin(gentle), 4~12 carbamazepine, 4~7 Mg`;
 const NOTE_TIPS = (() => { const m = {}; for (const ln of NOTE_RAW.split("\n")){ const i = ln.indexOf("|"); if (i < 0) continue; const t = ln.slice(i + 1).trim(); for (const id of ln.slice(0, i).split(",")){ const k = id.trim(); if (!k) continue; const a = m[k] || (m[k] = []); if (!a.includes(t)) a.push(t); } } return m; })();
-function tipsHTML(c){
+function noteTipsHTML(n){
+  return `<div class="ntips"><div class="ntips-h">암기팁 · 내 정리 노트</div><ul>${n.map(x => `<li>${hl(x)}</li>`).join("")}</ul></div>`;
+}
+function tipsEditor(){
+  const s = S.inline || {};
+  return `<div class="ied">
+    <textarea id="inl-ta" rows="4" aria-label="암기팁" placeholder="암기팁을 한 줄에 하나씩 입력하세요">${esc(s.draft || "")}</textarea>
+    <span class="tips-hint">한 줄에 암기팁 하나씩 적어요. 빈 줄은 무시되고, 모두 지우고 저장하면 암기팁이 사라져요.</span>
+    <div class="ied-btns">
+      <span style="flex:1"></span>
+      <button class="btn small" data-icancel>취소</button>
+      <button class="btn small primary" data-isave>저장</button>
+    </div>
+  </div>`;
+}
+/* 암기팁·합친 복기 인라인 수정은 지금 보고 있는 곳(상세 시트가 열려 있으면 시트, 아니면 카드 목록) 한 곳에만 그린다 */
+const inlineCtx = c => (S.sheet && S.sheet.mode === "view" && S.sheet.id === c.id) ? "sheet" : "card";
+function tipsHTML(c, ctx){
   const t = c.tips || [], n = NOTE_TIPS[c.id] || [];
-  if (!t.length && !n.length) return "";
-  return `<div class="tips">${t.length ? `<div class="tips-h">암기팁</div><ul>${t.map(x => `<li>${hl(x)}</li>`).join("")}</ul>` : ""}${n.length ? `<div class="ntips"><div class="ntips-h">암기팁 · 내 정리 노트</div><ul>${n.map(x => `<li>${hl(x)}</li>`).join("")}</ul></div>` : ""}</div>`;
+  const editing = isEditing(c, "tips") && ctx === inlineCtx(c);
+  const cardAttr = `data-card="${esc(c.id)}"`;
+  if (editing){
+    return `<div class="tips editing" data-tips-card="${esc(c.id)}">
+      <div class="tips-h"><span>암기팁</span></div>
+      ${tipsEditor()}
+      ${n.length ? noteTipsHTML(n) : ""}
+    </div>`;
+  }
+  const tipEdit = (S.canWrite && t.length) ? `<button class="ibtn" data-iedit="tips" ${cardAttr} title="암기팁 수정">수정</button>` : "";
+  const tipAdd = S.canWrite ? `<button class="addline tips-add" data-iedit="tips" ${cardAttr}>+ 암기팁 추가</button>` : "";
+  if (!t.length && !n.length) return S.canWrite ? `<div class="tips tips-empty">${tipAdd}</div>` : "";
+  return `<div class="tips">
+    ${t.length ? `<div class="tips-h"><span>암기팁</span>${tipEdit}</div><ul>${t.map(x => `<li>${hl(x)}</li>`).join("")}</ul>` : tipAdd}
+    ${n.length ? noteTipsHTML(n) : ""}
+  </div>`;
 }
 function setLog(){
   if (!S.log){
@@ -1544,11 +1589,27 @@ function qsHTML(c){
   const log = setLog();
   return `<details class="qs"><summary class="qs-h">그래서 아마 이런 문제가 나왔을 거야 · ${qs.length}문제 <span class="muted small" style="font-weight:400">· 기울임 = 복기에 있던 내용</span></summary><div class="qs-body">${qs.map((q, i) => (q.bt ? btHTML(c, q, i) : sqHTML("p:" + c.id + ":" + i, Object.assign(predQuestion(c, q, i), {nolink: true}), log))).join("")}</div></details>`;
 }
-function mgHTML(c){
+function mgHTML(c, ctx){
   const mg = c.mg || [];
   if (!mg.length) return "";
   const n = (c.o ? 1 : 0) + (c.extra || []).length;
-  return `<div class="mg"><div class="mg-h">합친 복기 <span class="muted small" style="font-weight:400">· 조각 ${n}개를 주제별로 합침 · <b style="color:var(--accent)">(→ …)</b> = 답</span></div><ul>${mg.map(m => `<li>${hl(m.ta || m.t).replace(/⟦([^⟧]*)⟧/g, '<span class="ma">(→ $1)</span>')}${m.s ? `<span class="mg-s">${esc(m.s)}</span>` : ""}${(m.src||[]).length > 1 ? `<details class="mg-src"><summary>같은 문제 원문 ${m.src.length}개</summary><ul>${m.src.map(z => `<li><span class="mg-src-l">${esc(z.l)}</span>${hl(z.t)}</li>`).join("")}</ul></details>` : ""}</li>`).join("")}</ul>${(c.loose||[]).length ? `<details class="mg-src mg-loose"><summary>문항 내용 없는 언급 ${c.loose.length}개 (주제만 나왔다는 복기)</summary><ul>${c.loose.map(z => `<li><span class="mg-src-l">${esc(z.l)}</span>${hl(z.t)}</li>`).join("")}</ul></details>` : ""}</div>`;
+  const editing = isEditing(c, "mg") && ctx === inlineCtx(c);
+  const head = `<div class="mg-h"><span style="flex:1;min-width:0">합친 복기 <span class="muted small" style="font-weight:400">· 조각 ${n}개를 주제별로 합침 · <b style="color:var(--accent)">(→ …)</b> = 답</span></span>${(S.canWrite && !editing) ? `<button class="ibtn" data-iedit="mg" data-card="${esc(c.id)}" title="합친 복기 수정">수정</button>` : ""}</div>`;
+  if (editing) return `<div class="mg editing">${head}${mgEditor(c)}</div>`;
+  return `<div class="mg">${head}<ul>${mg.map(m => `<li>${hl(m.ta || m.t).replace(/⟦([^⟧]*)⟧/g, '<span class="ma">(→ $1)</span>')}${m.s ? `<span class="mg-s">${esc(m.s)}</span>` : ""}${(m.src||[]).length > 1 ? `<details class="mg-src"><summary>같은 문제 원문 ${m.src.length}개</summary><ul>${m.src.map(z => `<li><span class="mg-src-l">${esc(z.l)}</span>${hl(z.t)}</li>`).join("")}</ul></details>` : ""}</li>`).join("")}</ul>${(c.loose||[]).length ? `<details class="mg-src mg-loose"><summary>문항 내용 없는 언급 ${c.loose.length}개 (주제만 나왔다는 복기)</summary><ul>${c.loose.map(z => `<li><span class="mg-src-l">${esc(z.l)}</span>${hl(z.t)}</li>`).join("")}</ul></details>` : ""}</div>`;
+}
+function mgEditor(c){
+  const s = S.inline || {}, mg = c.mg || [];
+  return `<div class="ied mg-ed">
+    ${mg.map((m, i) => `<div class="mg-ed-item">
+      <div class="mg-ed-t"><span>${esc(m.t || ("항목 " + (i + 1)))}</span>${m.s ? `<span class="mg-s">${esc(m.s)}</span>` : ""}</div>
+      <textarea data-mg-ta="${i}" rows="3" aria-label="합친 복기 ${i + 1}">${esc((s.mgDraft && s.mgDraft[i] !== undefined) ? s.mgDraft[i] : (m.ta || m.t || ""))}</textarea>
+    </div>`).join("")}
+    <span class="tips-hint">⟦정답⟧은 화면에서 (→ 정답)으로 보여요. 비워 두면 그 항목은 원래 내용 그대로 남아요.</span>
+    <div class="ied-btns"><span style="flex:1"></span>
+      <button class="btn small" data-icancel>취소</button>
+      <button class="btn small primary" data-isave>저장</button></div>
+  </div>`;
 }
 function cardHTML(c, withCat){
   const extras = c.extra || [];
@@ -1563,7 +1624,7 @@ function cardHTML(c, withCat){
     ${c.status ? `<p class="status">${esc(c.status)}</p>` : ""}
     ${mediaHTML(c, "top")}
     ${c.ngnCase ? `<div class="mo-ngn" style="margin:6px 0 8px">${moOHTML(c.ngnCase)}</div>` : ""}
-    ${(c.mg || []).length ? `${mgHTML(c)}<details class="more" ${S.inline && S.inline.id === c.id && S.inline.part !== "e" && S.inline.part !== "add" ? "open" : ""}><summary>원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>
+    ${(c.mg || []).length ? `${mgHTML(c, "card")}<details class="more" ${S.inline && S.inline.id === c.id && S.inline.part !== "e" && S.inline.part !== "add" && S.inline.part !== "tips" && S.inline.part !== "mg" ? "open" : ""}><summary>원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>
       ${c.o || isEditing(c, "o") ? origBlockE(c, "o", originLabel(c), c.origin && c.origin.month, c.o, c.origin && c.origin.kind === "compilation") : ""}
       ${extras.map(xb).join("")}</details>` : `
     ${c.o || isEditing(c, "o") ? origBlockE(c, "o", originLabel(c), c.origin && c.origin.month, c.o, c.origin && c.origin.kind === "compilation") : ""}
@@ -1572,7 +1633,7 @@ function cardHTML(c, withCat){
     ${mediaHTML(c, "orig")}
     ${isEditing(c, "add") ? `<div class="orig editing"><div class="orig-h"><span>새 복기 추가</span></div>${inlineEditor("add")}</div>`
       : (S.canWrite ? `<button class="addline" data-iedit="add">+ 이 카드에 복기 추가</button>` : "")}
-    ${tipsHTML(c)}
+    ${tipsHTML(c, "card")}
     <div class="exp">
       <div class="exp-h"><span>${esc(c.label || "해설")}</span>${isEditing(c, "e") ? "" : editBtn("e")}</div>
       ${isEditing(c, "e") ? inlineEditor("e") : `<div class="rich">${rich(c.e)}</div>`}
@@ -1588,20 +1649,47 @@ function startInline(id, part){
   const s = {id, part, draft: "", label: "", month: "", confirmDel: false};
   if (part === "o") s.draft = c.o || "";
   else if (part === "e") s.draft = c.e || "";
+  else if (part === "tips"){ s.draft = (c.tips || []).join("\n"); s.hadTips = (c.tips || []).length > 0; }
+  else if (part === "mg"){ s.mgDraft = (c.mg || []).map(m => m.ta || m.t || ""); }
   else if (part === "add"){ s.label = `직접 추가 · ${today()}`; s.month = MONTHS[new Date().getMonth()]; }
   else { const x = (c.extra || [])[+part.slice(2)] || {}; s.draft = x.text || ""; s.label = x.label || ""; s.month = x.month || ""; }
   S.inline = s;
+  refreshInline();
+  // 상세 시트에서 고친 것이면 시트 안의 입력칸에, 카드 목록에서 고친 것이면 카드 안의 입력칸에 포커스
+  const inSheet = S.sheet && S.sheet.mode === "view" && S.sheet.id === id;
+  const rootSel = inSheet ? "#sheet-root " : "#main ";
+  const ta = $(rootSel + "#inl-ta");
+  if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  else if (part === "mg"){ const mt = $(rootSel + 'textarea[data-mg-ta="0"]'); if (mt) mt.focus(); }
+}
+/* 인라인 편집 화면만 새로 그린다 — 상세 시트가 열려 있으면 시트도 같이 고친다 */
+function refreshInline(){
   renderMain();
-  const ta = $("#inl-ta"); if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  if (S.sheet && S.sheet.mode === "view") openCard(S.sheet.id, true);
 }
 async function saveInline(del){
   const s = S.inline; if (!s) return;
-  const c = byId(s.id); if (!c) { S.inline = null; renderMain(); return; }
+  const c = byId(s.id); if (!c) { S.inline = null; refreshInline(); return; }
   const d = cleanCard(c);
   d.extra = d.extra || [];
-  const text = s.draft.trim();
+  const text = (s.draft || "").trim();
+  let msg = del ? "복기를 삭제했어요." : "저장했어요.";
   if (s.part === "o") d.o = text;
   else if (s.part === "e") d.e = text;
+  else if (s.part === "tips"){
+    const lines = String(s.draft || "").split("\n").map(x => x.trim()).filter(Boolean);
+    if (!lines.length && !s.hadTips){ toast("암기팁을 입력해 주세요."); return; }
+    d.tips = lines;                 /* 모두 지우면 빈 배열 — 원본 암기팁도 보이지 않게 저장 */
+    msg = lines.length ? "암기팁을 저장했어요." : "암기팁을 지웠어요.";
+  }
+  else if (s.part === "mg"){
+    const cur = c.mg || [];
+    d.mg = cur.map((m, i) => {
+      const v = String((s.mgDraft && s.mgDraft[i]) !== undefined ? s.mgDraft[i] : "").trim();
+      return (v && v !== (m.ta || m.t || "")) ? Object.assign({}, m, {ta: v}) : m;
+    });
+    msg = "합친 복기를 저장했어요.";
+  }
   else if (s.part === "add"){
     if (!text){ toast("추가할 복기 내용을 입력해 주세요."); return; }
     d.extra.push({kind: "memo", label: s.label.trim() || "직접 추가", month: s.month.trim() || null, text});
@@ -1612,7 +1700,7 @@ async function saveInline(del){
     else Object.assign(d.extra[i], {text, label: s.label.trim() || d.extra[i].label, month: s.month.trim() || null});
   }
   d.updated = today();
-  try { await put(d.id, d); S.inline = null; render(); toast(del ? "복기를 삭제했어요." : "저장했어요."); }
+  try { await put(d.id, d); S.inline = null; render(); toast(msg); }
   catch (e){ toast(dbError(e)); }
 }
 
@@ -2719,9 +2807,12 @@ function openZoom(src, alt){
 function closeZoom(){ const d = document.getElementById("zoomv"); if (d) d.remove(); }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeZoom(); });
 function closeSheet(){
+  /* 상세 시트 안에서 인라인 편집하다 시트를 닫으면 그 편집은 취소(초안을 카드 목록에 남기지 않는다) */
+  const wasInline = S.sheet && S.sheet.mode === "view" && S.inline && S.inline.id === S.sheet.id;
   S.sheet = null;
   $("#sheet-root").innerHTML = "";
   document.body.style.overflow = "";
+  if (wasInline){ S.inline = null; try { renderMain(); } catch(e){} }
   if (S.lastFocus && document.contains(S.lastFocus)) S.lastFocus.focus();
 }
 function showSheet(head, body, foot){
@@ -2748,7 +2839,7 @@ function openCard(id, keepScroll){
   const head = `<span class="eyebrow">${esc(catName(c.category))} · #${noOf(c)}</span><h2 id="sheet-title">${hl(c.t)}</h2><div class="badges">${badges(c, false)}</div>${tagsHTML(c)}${moLinkHTML(c)}`;
   const body = `
     ${mediaHTML(c, "top")}
-    ${(c.mg || []).length ? `<section class="sec">${mgHTML(c)}</section><details class="more"><summary class="sec-h" style="cursor:pointer">원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>` : ""}
+    ${(c.mg || []).length ? `<section class="sec">${mgHTML(c, "sheet")}</section><details class="more"><summary class="sec-h" style="cursor:pointer">원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>` : ""}
     <section class="sec"><h3 class="sec-h">원문 복기</h3>
       ${c.o ? `<div class="src${o0.kind === "compilation" ? " comp" : ""}"><div class="src-h"><strong>${esc(originLabel(c))}</strong>${c.origin && c.origin.month ? `<span>${esc(c.origin.month)}</span>` : ""}</div><p>${hl(c.o)}</p></div>` : '<p class="muted">원문이 없어요.</p>'}
     </section>
@@ -2758,7 +2849,7 @@ function openCard(id, keepScroll){
           <p>${hl(x.text)}</p></div>`).join("") : '<p class="muted small">아직 없어요. 아래 “추가 복기 붙이기”로 넣을 수 있어요.</p>'}
     </section>${(c.mg || []).length ? "</details>" : ""}
     ${mediaHTML(c, "orig")}
-    <section class="sec">${tipsHTML(c)}${uwBoxHTML(c)}<h3 class="sec-h">${esc(c.label || "해설")}</h3><div class="rich">${rich(c.e)}</div>${mediaHTML(c, "exp")}${qsHTML(c)}</section>
+    <section class="sec">${tipsHTML(c, "sheet")}${uwBoxHTML(c)}<h3 class="sec-h">${esc(c.label || "해설")}</h3><div class="rich">${rich(c.e)}</div>${mediaHTML(c, "exp")}${qsHTML(c)}</section>
     <section class="sec"><h3 class="sec-h">정보</h3>
       <dl class="kv">
         ${c.status ? `<dt>상태</dt><dd>${esc(c.status)}</dd>` : ""}
@@ -2846,6 +2937,8 @@ function drawEdit(){
     </div>
     <div class="field"><label for="e-e">해설</label><textarea id="e-e" class="big">${esc(d.e||"")}</textarea>
       <span class="hint">빈 줄로 문단을 나눠요. “- ”로 시작하는 줄은 목록, “→”로 시작하는 문단은 요점 상자로 보여요.</span></div>
+    <div class="field"><label for="e-tips">암기팁</label><textarea id="e-tips" rows="4" placeholder="한 줄에 암기팁 하나씩 입력하세요">${esc((d.tips||[]).join("\n"))}</textarea>
+      <span class="hint">줄바꿈으로 여러 항목을 넣어요. 빈 줄은 무시되고, 모두 지우면 암기팁이 사라져요. “암기팁 · 내 정리 노트”는 따로 그대로 남아요.</span></div>
     <div class="field"><span class="lbl">추가 복기 ${(d.extra||[]).length}개</span>
       <div class="form" id="xlist">${(d.extra||[]).map(extraFields).join("")}</div>
       <div><button class="btn small" type="button" data-addx>+ 추가 복기 칸 넣기</button></div></div>
@@ -2868,6 +2961,8 @@ function readEdit(){
   d.month = $$('input[name="e-month"]:checked').map(i => i.value);
   d.ngn = $("#e-ngn").checked; d.drug = $("#e-drug").checked; d.fundamentals = $("#e-fund").checked;
   d.o = $("#e-o").value; d.e = $("#e-e").value; d.label = $("#e-label").value.trim();
+  const tipsEl = $("#e-tips");
+  if (tipsEl) d.tips = tipsEl.value.split("\n").map(x => x.trim()).filter(Boolean);
   const p = $("#e-page").value.trim(); d.hc = p; delete d.page;
   d.extra = $$("#xlist .xtra").map(el => {
     const i = +el.dataset.x, prev = (d.extra||[])[i] || {};
@@ -3145,10 +3240,15 @@ document.addEventListener("click", e => {
   const tg = t.closest("[data-tag]"); if (tg){ S.q = "#" + tg.dataset.tag; $("#q").value = S.q; if (S.sheet) closeSheet(); setView(S.view === "by-month" ? "by-month" : "by-category", true); window.scrollTo(0, 0); return; }
   const tr = t.closest("[data-trend]"); if (tr){ S.trend = tr.dataset.trend; S.trendN = 24; render(); return; }
   const op = t.closest("[data-open]"); if (op){ openCard(op.dataset.open); return; }
-  const ie = t.closest("[data-iedit]"); if (ie){ startInline(ie.closest(".card").dataset.id, ie.dataset.iedit); return; }
-  if (t.closest("[data-icancel]")){ S.inline = null; renderMain(); return; }
+  const ie = t.closest("[data-iedit]"); if (ie){
+    const cardEl = ie.closest(".card");
+    const id = ie.dataset.card || (cardEl && cardEl.dataset.id) || (S.sheet && S.sheet.mode === "view" ? S.sheet.id : "");
+    if (id) startInline(id, ie.dataset.iedit);
+    return;
+  }
+  if (t.closest("[data-icancel]")){ S.inline = null; refreshInline(); return; }
   if (t.closest("[data-isave]")){ saveInline(false); return; }
-  if (t.closest("[data-idel]")){ if (!S.inline.confirmDel){ S.inline.confirmDel = true; renderMain(); return; } saveInline(true); return; }
+  if (t.closest("[data-idel]")){ if (!S.inline.confirmDel){ S.inline.confirmDel = true; refreshInline(); return; } saveInline(true); return; }
   if (t.closest("[data-close]") || (t.matches("[data-scrim]"))){ closeSheet(); return; }
   if (t.closest("#btn-add")){ openAdd(); return; }
   if (t.closest("[data-hidden]")){ openHidden(); return; }
@@ -3188,6 +3288,7 @@ document.addEventListener("input", e => {
   }, 160); return; }
   if (t.id === "attach-q"){ drawPicks(); return; }
   if (S.inline && t.id === "inl-ta"){ S.inline.draft = t.value; return; }
+  if (S.inline && t.dataset && t.dataset.mgTa !== undefined){ if (S.inline.mgDraft) S.inline.mgDraft[+t.dataset.mgTa] = t.value; return; }
   if (S.inline && t.id === "inl-label"){ S.inline.label = t.value; return; }
   if (S.inline && t.id === "inl-month"){ S.inline.month = t.value; return; }
   if (t.id === "add-text" || t.id === "add-title") addPreview();
