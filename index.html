@@ -243,6 +243,7 @@ mark{background:var(--mark);color:var(--mark-ink);border-radius:2px;padding:0 1p
 .mg-ed{gap:8px}
 .mg-ed-item{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg)}
 .mg-ed-t{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;font-size:12px;font-weight:600;color:var(--muted)}
+.mg-ed-t .mg-del{margin-left:auto;flex:none;height:28px;padding:0 8px;font-size:12px;font-weight:600}
 .mg-ed-t .mg-s{display:inline;font-size:11px}
 .mg-ed textarea{font-size:13.5px;min-height:64px;font-style:normal;color:var(--ink);line-height:1.5}
 .mg ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
@@ -1388,8 +1389,9 @@ function tipsEditor(){
   const s = S.inline || {};
   return `<div class="ied">
     <textarea id="inl-ta" rows="4" aria-label="암기팁" placeholder="암기팁을 한 줄에 하나씩 입력하세요">${esc(s.draft || "")}</textarea>
-    <span class="tips-hint">한 줄에 암기팁 하나씩 적어요. 빈 줄은 무시되고, 모두 지우고 저장하면 암기팁이 사라져요.</span>
+    <span class="tips-hint">한 줄에 암기팁 하나씩 적어요. 빈 줄은 무시되고, 모두 지우고 저장하거나 삭제를 누르면 암기팁이 사라져요.</span>
     <div class="ied-btns">
+      <button class="btn small danger" type="button" data-idel>삭제</button>
       <span style="flex:1"></span>
       <button class="btn small" data-icancel>취소</button>
       <button class="btn small primary" data-isave>저장</button>
@@ -1543,8 +1545,9 @@ function inlineEditor(part){
     ${isX ? `<div class="ied-row"><input type="text" id="inl-label" value="${esc(s.label || "")}" placeholder="출처 (예: 11/22 서울 복기)" aria-label="출처">
       <input type="text" id="inl-month" value="${esc(s.month || "")}" placeholder="월 (예: 11월)" aria-label="월" class="ied-month"></div>` : ""}
     <textarea id="inl-ta" rows="${part === "e" ? 10 : 4}" aria-label="내용" placeholder="${part === "e" ? "해설을 입력하세요. 빈 줄로 문단, - 로 목록, → 로 요점" : "복기 내용을 입력하세요"}">${esc(s.draft || "")}</textarea>
+    ${part !== "add" ? `<span class="tips-hint">${part === "o" ? "비우고 저장하거나 삭제를 누르면 이 원문 복기가 카드에서 빠져요." : part === "e" ? "비우고 저장하거나 삭제를 누르면 해설이 비워져요." : "비우고 저장하거나 삭제를 누르면 이 복기 조각이 빠져요."}</span>` : ""}
     <div class="ied-btns">
-      ${part.startsWith("x:") ? `<button class="btn small danger" data-idel>${s.confirmDel ? "정말 삭제" : "삭제"}</button>` : ""}
+      ${part !== "add" ? `<button class="btn small danger" type="button" data-idel>삭제</button>` : ""}
       <span style="flex:1"></span>
       <button class="btn small" data-icancel>취소</button>
       <button class="btn small primary" data-isave>저장</button>
@@ -1601,13 +1604,14 @@ function mgHTML(c, ctx){
   return `<div class="mg">${head}<ul>${mg.map(m => `<li>${hl(m.ta || m.t).replace(/⟦([^⟧]*)⟧/g, '<span class="ma">(→ $1)</span>')}${m.s ? `<span class="mg-s">${esc(m.s)}</span>` : ""}${(m.src||[]).length > 1 ? `<details class="mg-src"><summary>같은 문제 원문 ${m.src.length}개</summary><ul>${m.src.map(z => `<li><span class="mg-src-l">${esc(z.l)}</span>${hl(z.t)}</li>`).join("")}</ul></details>` : ""}</li>`).join("")}</ul>${(c.loose||[]).length ? `<details class="mg-src mg-loose"><summary>문항 내용 없는 언급 ${c.loose.length}개 (주제만 나왔다는 복기)</summary><ul>${c.loose.map(z => `<li><span class="mg-src-l">${esc(z.l)}</span>${hl(z.t)}</li>`).join("")}</ul></details>` : ""}</div>`;
 }
 function mgEditor(c){
-  const s = S.inline || {}, mg = c.mg || [];
-  return `<div class="ied mg-ed">
-    ${mg.map((m, i) => `<div class="mg-ed-item">
-      <div class="mg-ed-t"><span>${esc(m.t || ("항목 " + (i + 1)))}</span>${m.s ? `<span class="mg-s">${esc(m.s)}</span>` : ""}</div>
+  const s = S.inline || {}, mg = c.mg || [], del = s.mgDel || new Set();
+  const rows = mg.map((m, i) => del.has(i) ? "" : `<div class="mg-ed-item" data-mg-row="${i}">
+      <div class="mg-ed-t"><span>${esc(m.t || ("항목 " + (i + 1)))}</span>${m.s ? `<span class="mg-s">${esc(m.s)}</span>` : ""}<button class="btn small danger mg-del" type="button" data-mgdel="${i}" aria-label="합친 복기 ${i + 1} 삭제">삭제</button></div>
       <textarea data-mg-ta="${i}" rows="3" aria-label="합친 복기 ${i + 1}">${esc((s.mgDraft && s.mgDraft[i] !== undefined) ? s.mgDraft[i] : (m.ta || m.t || ""))}</textarea>
-    </div>`).join("")}
-    <span class="tips-hint">⟦정답⟧은 화면에서 (→ 정답)으로 보여요. 비워 두면 그 항목은 원래 내용 그대로 남아요.</span>
+    </div>`).join("");
+  return `<div class="ied mg-ed">
+    ${rows || '<p class="muted small">항목을 모두 지웠어요. 저장을 누르면 합친 복기 섹션이 카드에서 사라져요.</p>'}
+    <span class="tips-hint">⟦정답⟧은 화면에서 (→ 정답)으로 보여요. 칸을 비우고 저장하거나 삭제를 누르면 그 항목은 카드에서 빠져요.</span>
     <div class="ied-btns"><span style="flex:1"></span>
       <button class="btn small" data-icancel>취소</button>
       <button class="btn small primary" data-isave>저장</button></div>
@@ -1648,11 +1652,11 @@ function cardHTML(c, withCat){
 }
 function startInline(id, part){
   const c = byId(id); if (!c) return;
-  const s = {id, part, draft: "", label: "", month: "", confirmDel: false};
+  const s = {id, part, draft: "", label: "", month: ""};
   if (part === "o") s.draft = c.o || "";
   else if (part === "e") s.draft = c.e || "";
   else if (part === "tips"){ s.draft = (c.tips || []).join("\n"); s.hadTips = (c.tips || []).length > 0; }
-  else if (part === "mg"){ s.mgDraft = (c.mg || []).map(m => m.ta || m.t || ""); }
+  else if (part === "mg"){ s.mgDraft = (c.mg || []).map(m => m.ta || m.t || ""); s.mgDel = new Set(); }
   else if (part === "add"){ s.label = `직접 추가 · ${today()}`; s.month = MONTHS[new Date().getMonth()]; }
   else { const x = (c.extra || [])[+part.slice(2)] || {}; s.draft = x.text || ""; s.label = x.label || ""; s.month = x.month || ""; }
   S.inline = s;
@@ -1675,22 +1679,32 @@ async function saveInline(del){
   const d = cleanCard(c);
   d.extra = d.extra || [];
   const text = (s.draft || "").trim();
-  let msg = del ? "복기를 삭제했어요." : "저장했어요.";
-  if (s.part === "o") d.o = text;
-  else if (s.part === "e") d.e = text;
+  let msg = del ? "삭제했어요." : "저장했어요.";
+  if (s.part === "o"){
+    d.o = del ? "" : text;          /* 비우고 저장하거나 삭제하면 원문 복기 칸이 카드에서 빠진다 */
+    msg = d.o ? "원문 복기를 저장했어요." : "원문 복기를 지웠어요.";
+  }
+  else if (s.part === "e"){
+    d.e = del ? "" : text;          /* 비우고 저장하거나 삭제하면 해설을 비운다 */
+    msg = d.e ? "해설을 저장했어요." : "해설을 지웠어요.";
+  }
   else if (s.part === "tips"){
-    const lines = String(s.draft || "").split("\n").map(x => x.trim()).filter(Boolean);
-    if (!lines.length && !s.hadTips){ toast("암기팁을 입력해 주세요."); return; }
+    const lines = del ? [] : String(s.draft || "").split("\n").map(x => x.trim()).filter(Boolean);
+    if (!lines.length && !s.hadTips && !del){ toast("암기팁을 입력해 주세요."); return; }
     d.tips = lines;                 /* 모두 지우면 빈 배열 — 원본 암기팁도 보이지 않게 저장 */
     msg = lines.length ? "암기팁을 저장했어요." : "암기팁을 지웠어요.";
   }
   else if (s.part === "mg"){
-    const cur = c.mg || [];
-    d.mg = cur.map((m, i) => {
+    const cur = c.mg || [], gone = s.mgDel || new Set(), next = [];
+    cur.forEach((m, i) => {
+      if (gone.has(i)) return;      /* 삭제 버튼을 누른 항목 */
       const v = String((s.mgDraft && s.mgDraft[i]) !== undefined ? s.mgDraft[i] : "").trim();
-      return (v && v !== (m.ta || m.t || "")) ? Object.assign({}, m, {ta: v}) : m;
+      if (!v) return;               /* 비우고 저장한 항목도 카드에서 뺀다 */
+      next.push(v !== (m.ta || m.t || "") ? Object.assign({}, m, {ta: v}) : m);
     });
-    msg = "합친 복기를 저장했어요.";
+    d.mg = next;
+    const removed = cur.length - next.length;
+    msg = next.length ? (removed ? `합친 복기 ${removed}개를 지웠어요.` : "합친 복기를 저장했어요.") : "합친 복기를 모두 지웠어요.";
   }
   else if (s.part === "add"){
     if (!text){ toast("추가할 복기 내용을 입력해 주세요."); return; }
@@ -1700,6 +1714,7 @@ async function saveInline(del){
     const i = +s.part.slice(2);
     if (del || !text) d.extra.splice(i, 1);
     else Object.assign(d.extra[i], {text, label: s.label.trim() || d.extra[i].label, month: s.month.trim() || null});
+    msg = del ? "복기 조각을 삭제했어요." : "저장했어요.";
   }
   d.updated = today();
   try { await put(d.id, d); S.inline = null; render(); toast(msg); }
@@ -2842,9 +2857,9 @@ function openCard(id, keepScroll){
   const body = `
     ${mediaHTML(c, "top")}
     ${(c.mg || []).length ? `<section class="sec">${mgHTML(c, "sheet")}</section><details class="more"><summary class="sec-h" style="cursor:pointer">원문 조각 ${(c.o ? 1 : 0) + extras.length}개 보기</summary>` : ""}
-    <section class="sec"><h3 class="sec-h">원문 복기</h3>
-      ${c.o ? `<div class="src${o0.kind === "compilation" ? " comp" : ""}"><div class="src-h"><strong>${esc(originLabel(c))}</strong>${c.origin && c.origin.month ? `<span>${esc(c.origin.month)}</span>` : ""}</div><p>${hl(c.o)}</p></div>` : '<p class="muted">원문이 없어요.</p>'}
-    </section>
+    ${c.o ? `<section class="sec"><h3 class="sec-h">원문 복기</h3>
+      <div class="src${o0.kind === "compilation" ? " comp" : ""}"><div class="src-h"><strong>${esc(originLabel(c))}</strong>${c.origin && c.origin.month ? `<span>${esc(c.origin.month)}</span>` : ""}</div><p>${hl(c.o)}</p></div>
+    </section>` : ""}
     <section class="sec"><h3 class="sec-h">추가 복기 ${extras.length}</h3>
       ${extras.length ? extras.map(x => `<div class="src${x.kind === "compilation" ? " comp" : ""}"><div class="src-h"><strong>${esc(x.label || KIND[x.kind] || "추가 복기")}</strong>
           <span>${esc(KIND[x.kind] || "")}</span>${x.month ? `<span>${esc(x.month)}</span>` : ""}${x.image ? `<span>사진 #${esc(x.image)}</span>` : ""}</div>
@@ -2932,7 +2947,8 @@ function drawEdit(){
       <label><input type="checkbox" id="e-ngn" ${d.ngn ? "checked" : ""}>NGN</label>
       <label><input type="checkbox" id="e-drug" ${d.drug ? "checked" : ""}>약물</label>
       <label><input type="checkbox" id="e-fund" ${d.fundamentals ? "checked" : ""}>기본간호</label></div></div>
-    <div class="field"><label for="e-o">원문 복기</label><textarea id="e-o" class="big">${esc(d.o||"")}</textarea></div>
+    <div class="field"><label for="e-o">원문 복기</label><textarea id="e-o" class="big">${esc(d.o||"")}</textarea>
+      <span class="hint">비우고 저장하면 원문 복기 칸이 카드에서 사라져요.</span></div>
     <div class="row">
       <div class="field"><label for="e-label">해설 제목</label><input type="text" id="e-label" value="${esc(d.label||"")}" placeholder="예: 정답 판단 방향"></div>
       <div class="field"><label for="e-page">353 해캠 쪽</label><input type="text" id="e-page" value="${esc(d.hc||"")}" placeholder="예: 100, 101"></div>
@@ -2972,7 +2988,7 @@ function readEdit(){
     for (const f of ["label","kind","month","text"]) x[f] = $(`[data-f="${f}"]`, el).value.trim();
     if (!x.month) x.month = null;
     return x;
-  });
+  }).filter(x => x.text);          /* 내용을 비운 추가 복기는 저장할 때 뺀다 */
   if ($("#plist")){
     d.imgs = $$("#plist .pht").map(el => {
       const id = el.dataset.p, prev = (d.imgs || []).find(m => m.id === id) || {id};
@@ -3250,7 +3266,14 @@ document.addEventListener("click", e => {
   }
   if (t.closest("[data-icancel]")){ S.inline = null; refreshInline(); return; }
   if (t.closest("[data-isave]")){ saveInline(false); return; }
-  if (t.closest("[data-idel]")){ if (!S.inline.confirmDel){ S.inline.confirmDel = true; refreshInline(); return; } saveInline(true); return; }
+  if (t.closest("[data-idel]")){ saveInline(true); return; }
+  const mgdel = t.closest("[data-mgdel]");
+  if (mgdel && S.inline && S.inline.part === "mg"){
+    const i = +mgdel.dataset.mgdel;
+    (S.inline.mgDel || (S.inline.mgDel = new Set())).add(i);
+    saveInline(false);
+    return;
+  }
   if (t.closest("[data-close]") || (t.matches("[data-scrim]"))){ closeSheet(); return; }
   if (t.closest("#btn-add")){ openAdd(); return; }
   if (t.closest("[data-hidden]")){ openHidden(); return; }
